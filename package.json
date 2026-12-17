@@ -1,0 +1,17 @@
+{
+  "name": "simis-running-diary",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "astro build",
+    "dev": "npm run build && wrangler dev",
+    "deploy": "npm run build && wrangler deploy",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "astro": "^7.5.2"
+  },
+  "devDependencies": {
+    "wrangler": "^4.36.0"
+  }
+}

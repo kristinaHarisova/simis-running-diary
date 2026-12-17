@@ -98,6 +98,10 @@ h1{margin:0;font-family:var(--hand);font-weight:700;font-size:clamp(54px,14vw,10
 .postcard-help{margin:0;color:var(--ink-soft);font-size:13px;font-weight:600}
 .postcard-actions{display:flex;flex-wrap:wrap;gap:8px}
 .section-label{margin:28px 0 0;padding-top:18px;border-top:3px dashed var(--line-soft);font-family:var(--hand);font-size:30px;line-height:1}
+.saved-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:16px;margin:18px 0}
+.saved-card img{display:block;width:100%;border:2px solid var(--ink);border-radius:12px}
+.saved-card .btn{font-size:13px;margin-top:8px;padding:7px 12px}
+.logout{margin-top:18px}
 form{display:flex;flex-direction:column;gap:14px;margin-top:4px}
 label{display:flex;flex-direction:column;gap:6px;font-weight:800;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft)}
 input,textarea,select{font:600 16px var(--body);color:var(--ink);background:#fff;border:3px solid var(--ink);border-radius:14px;padding:10px 12px;width:100%;min-width:0}
@@ -113,12 +117,7 @@ input[type=file]{border-style:dashed;padding:12px}
   <p class="eyebrow">Rok 2027 · 14 maratónov</p>
   <h1>Šimi's Running Diary</h1>
   <p class="lede">Tak si to idem ešte trochu upratať a rok 2027… hmm, no však ako sa hovorí, svoje plány nikomu neprezrádzajte, lebo potom budete sklamaní, alebo ešte horšie, budete ich musieť vysvetľovať<br><br>Tak tu sú moje plány:</p>
-  <ul class="stats" aria-label="Simiho čísla">
-    <li class="stat"><p class="k">Hotovo</p><p class="v" id="sDone">0/14</p><p class="u">maratónov</p></li>
-    <li class="stat"><p class="k">Kilometre</p><p class="v" id="sKm">0</p><p class="u" id="sKmSub"></p></li>
-    <li class="stat"><p class="k">Najlepší čas</p><p class="v" id="sBest">—</p><p class="u" id="sBestSub">po prvom behu</p></li>
-    <li class="stat"><p class="k" id="sNextK">Ďalší štart</p><p class="v" id="sNext">—</p><p class="u" id="sNextSub"></p></li>
-  </ul>
+  <button class="btn logout" id="logoutBtn" type="button">Zamknúť denník ♡</button>
 </header>
 
 <main class="col">
@@ -160,43 +159,32 @@ input[type=file]{border-style:dashed;padding:12px}
     <p class="kicker" id="mKicker"></p>
     <h2 id="mTitle"></h2>
     <p class="msub" id="mSub"></p>
-    <section class="postcard" aria-label="Upraviť a zdieľať pohľadnicu">
+    <section class="postcard" aria-label="Vytvoriť pohľadnicu">
       <div class="postcard-preview"><canvas id="storyCanvas" width="1080" height="1920" role="img" aria-label="Náhľad pohľadnice na Instagram príbeh"></canvas></div>
       <form id="postcardForm">
-        <label for="cardPhoto">Fotka na pohľadnicu
-          <select id="cardPhoto"><option value="">Bez fotky</option></select>
+        <label for="cardTemplate">Štýl pohľadnice
+          <select id="cardTemplate"><option value="classic">Stará pohľadnica</option><option value="rose">Ružový denník</option></select>
+        </label>
+        <label for="cardPhoto">Jedna fotka z galérie
+          <input id="cardPhoto" type="file" accept="image/*" required>
         </label>
         <label for="cardCaption">Text pohľadnice
           <textarea id="cardCaption" maxlength="160">Každý kilometer stál za to.</textarea>
         </label>
         <p class="postcard-help">Pohľadnica má formát Instagram príbehu (9:16). Na telefóne ju môžeš zdieľať cez menu zdieľania alebo stiahnuť.</p>
         <div class="postcard-actions">
-          <button class="btn fill" type="button" id="shareCardBtn">Zdieľať príbeh</button>
-          <button class="btn" type="button" id="downloadCardBtn">Stiahnuť pohľadnicu</button>
+          <button class="btn fill" type="submit" id="saveCardBtn">Uložiť pohľadnicu</button>
         </div>
         <p class="status" id="cardStatus" aria-live="polite"></p>
       </form>
     </section>
-    <h3 class="section-label">Zápisky z tejto zastávky</h3>
-    <div class="runbox" id="runBox">
-      <button class="btn" type="button" id="doneBtn" aria-pressed="false">Mám zabehnuté</button>
-      <label for="fTime" id="timeWrap" hidden>Čas v cieli<input type="text" id="fTime" inputmode="numeric" autocomplete="off" placeholder="napr. 3:45:12"></label>
-      <p class="status" id="tStatus" aria-live="polite"></p>
-    </div>
-    <div id="entries"></div>
-    <div class="actions">
-      <button class="btn fill" type="button" id="addBtn">Pridať zápis</button>
-      <form id="addForm" hidden>
-        <label for="fDate">Dátum<input type="date" id="fDate" required></label>
-        <label for="fText">Komentár<textarea id="fText" placeholder="Ako to išlo?"></textarea></label>
-        <label for="fFiles">Fotky a videá<input type="file" id="fFiles" accept="image/*,video/*" multiple></label>
-        <p class="status" id="fStatus" aria-live="polite"></p>
-        <div class="row"><button class="btn fill" type="submit">Uložiť</button><button class="btn" type="button" id="cancelBtn">Zrušiť</button></div>
-      </form>
-    </div>
+    <h3 class="section-label">Moje pohľadnice</h3>
+    <p class="status" id="savedStatus" role="status"></p>
+    <div class="saved-cards" id="savedCards"></div>
   </section>
 </div>
 
+<script src="/postcards.js"></script>
 <script>
 (function(){
 'use strict';
@@ -290,267 +278,7 @@ function kick(){var r=svg.getBoundingClientRect(),k=r.width/400;
 addEventListener('scroll',kick,{passive:true});addEventListener('resize',kick);
 place();progress();kick();
 
-/* ---------- Saved data: entries and finished races ---------- */
-var KEY='simis-running-diary-v1', st={e:{},d:{}}, vids={}, openId=null, opener=null;
-try{var raw=JSON.parse(localStorage.getItem(KEY)||'null');if(raw&&raw.e&&raw.d)st=raw;}catch(e){}
-function persist(){try{localStorage.setItem(KEY,JSON.stringify(st));return true;}catch(e){return false;}}
-function entriesOf(id){return (st.e[id]||[]).slice().sort(function(a,b){return a.date.localeCompare(b.date)||a.t-b.t;});}
-function isDone(id){return !!(st.d[id]&&st.d[id].done);}
-function fmt(ds){try{return new Date(ds+'T12:00:00').toLocaleDateString('sk-SK',{day:'numeric',month:'long',year:'numeric'});}catch(e){return ds;}}
-function nf(v){return v.toLocaleString('sk-SK',{minimumFractionDigits:0,maximumFractionDigits:1});}
-function pad(n){return String(n).padStart(2,'0');}
-function parseTime(s){s=s.trim();if(!s)return '';var mt=/^(\d{1,2}):([0-5]\d)(?::([0-5]\d))?$/.exec(s);if(!mt)return null;return (+mt[1])+':'+mt[2]+':'+(mt[3]||'00');}
-function secs(t){var a=t.split(':');return (+a[0])*3600+(+a[1])*60+(+a[2]);}
-function plural(n){return n===1?'deň':(n>=2&&n<=4?'dni':'dní');}
-
-function badges(){
-  var all=RACES.filter(function(r){return isDone(r.i);}).length===N;
-  for(var id=0;id<=N;id++){
-    var c=(st.e[id]||[]).length, g=stopEls[id].querySelector('.badge'), big=id===N, dn=big?all:isDone(id), h='';
-    if(c){var bx=big?46:30, by=big?-36:-24;
-      h+='<circle class="bdg" cx="'+bx+'" cy="'+by+'" r="'+(big?15:11)+'"/><text class="bdgt" x="'+bx+'" y="'+(by+5)+'">'+c+'</text>';}
-    if(dn){var dx=big?-46:-30, dy=big?-36:-24;
-      h+='<circle class="bdg" cx="'+dx+'" cy="'+dy+'" r="'+(big?15:11)+'"/><path class="chk" d="M'+(dx-5)+' '+dy+' L'+(dx-1)+' '+(dy+4)+' L'+(dx+6)+' '+(dy-5)+'"/>';}
-    g.innerHTML=h;
-  }
-}
-function refresh(){
-  var done=RACES.filter(function(r){return isDone(r.i);}), c=done.length;
-  $('#sDone').textContent=c+'/'+N;
-  $('#sKm').textContent=nf(c*MARATHON);
-  $('#sKmSub').textContent='z '+nf(N*MARATHON)+' km';
-  var best=null;
-  done.forEach(function(r){var t=st.d[r.i].t;if(t){var s=secs(t);if(!best||s<best.s)best={s:s,t:t,city:r.city};}});
-  $('#sBest').textContent=best?best.t:'—';
-  $('#sBestSub').textContent=best?best.city:'po prvom behu';
-  var t0=new Date();t0.setHours(0,0,0,0);
-  var nx=null,days=0;
-  for(var q=0;q<N;q++){var r=RACES[q];if(isDone(q)||!r.iso)continue;
-    var dd=Math.round((new Date(r.iso+'T00:00:00')-t0)/864e5);
-    if(dd>=0){nx=r;days=dd;break;}}
-  var old=document.querySelector('.stop.next');if(old)old.classList.remove('next');
-  if(nx){
-    $('#sNextK').textContent='Ďalší štart';
-    $('#sNext').textContent=days===0?'dnes':(days===1?'zajtra':'o '+days+' '+plural(days));
-    var dt=new Date(nx.iso+'T12:00:00').toLocaleDateString('sk-SK',{day:'numeric',month:'numeric'});
-    $('#sNextSub').textContent=nx.city+' · '+dt+(nx.when.indexOf('predbežne')>-1?' (predbežne)':'');
-    stopEls[nx.i].classList.add('next');
-  }else if(c===N){
-    $('#sNextK').textContent='Sezóna';$('#sNext').textContent='Hotovo';$('#sNextSub').textContent='všetkých '+N+' maratónov';
-  }else{
-    $('#sNextK').textContent='Ďalší štart';$('#sNext').textContent='—';$('#sNextSub').textContent='termín sa ešte doplní';
-  }
-  badges();
-}
-refresh();
-
-var phPhoto='<svg viewBox="0 0 80 80" fill="none" stroke="#1d2d7a" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="56" cy="24" r="8"/><path d="M8 66 L28 38 L42 56 L52 44 L72 66 Z"/></svg>';
-var phVideo='<svg viewBox="0 0 80 80" fill="none" stroke="#1d2d7a" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="40" cy="40" r="28"/><path d="M33 27 L55 40 L33 53 Z"/></svg>';
-var sample='<article class="entry"><div class="edate"><span>8. januára 2027</span><span class="tag">Ukážka</span></div>'+
-  '<div class="media"><div class="tile">'+phPhoto+'</div><div class="tile">'+phPhoto+'</div><div class="tile">'+phVideo+'</div></div>'+
-  '<p class="etext">Takto bude vyzerať zápis: dátum, fotky, video a pár Simiho slov o behu.</p></article>';
-
-function entryHtml(e){
-  var tiles='';
-  (e.imgs||[]).forEach(function(u){tiles+='<div class="tile"><img src="'+esc(u)+'" alt="Fotka zo zápisu"></div>';});
-  (vids[e.id]||[]).forEach(function(u){tiles+='<div class="tile"><video src="'+esc(u)+'" controls playsinline preload="metadata"></video></div>';});
-  if(e.nv&&!(vids[e.id]||[]).length){for(var q=0;q<e.nv;q++)tiles+='<div class="tile">'+phVideo+'<small>video len v tej návšteve</small></div>';}
-  return '<article class="entry"><div class="edate"><span>'+esc(fmt(e.date))+'</span></div>'+(tiles?'<div class="media">'+tiles+'</div>':'')+(e.text?'<p class="etext">'+esc(e.text)+'</p>':'')+'</article>';
-}
-function render(){
-  var list=entriesOf(openId), h='';
-  if(list.length){list.forEach(function(e){h+=entryHtml(e);});}
-  else if(openId===0){h=sample;}
-  else{h='<p class="empty">Tu zatiaľ nič nie je. Po behu sem pribudnú fotky, videá a pár slov.</p>';}
-  $('#entries').innerHTML=h;
-}
-var cardCanvas=$('#storyCanvas'), cardCtx=cardCanvas.getContext('2d'), cardPhotos=[], cardRender=0;
-function wrapCardText(ctx,text,x,y,width,lineHeight,maxLines){
-  var words=text.trim().split(/\s+/),line='',lines=[];
-  if(!text.trim())return;
-  words.forEach(function(word){var test=line?line+' '+word:word;
-    if(line&&ctx.measureText(test).width>width){lines.push(line);line=word;}else line=test;});
-  if(line)lines.push(line);
-  if(lines.length>maxLines){lines=lines.slice(0,maxLines);var last=lines[maxLines-1];
-    while(last.length&&ctx.measureText(last+'…').width>width)last=last.slice(0,-1);
-    lines[maxLines-1]=last+'…';}
-  lines.forEach(function(item,index){ctx.fillText(item,x,y+index*lineHeight);});
-}
-function drawCard(photo){
-  var ctx=cardCtx,w=cardCanvas.width,h=cardCanvas.height,id=openId,r=id===N?null:RACES[id];
-  ctx.clearRect(0,0,w,h);
-  if(photo&&photo.complete&&photo.naturalWidth){
-    var scale=Math.max(w/photo.naturalWidth,h/photo.naturalHeight),dw=photo.naturalWidth*scale,dh=photo.naturalHeight*scale;
-    ctx.drawImage(photo,(w-dw)/2,(h-dh)/2,dw,dh);
-    var shade=ctx.createLinearGradient(0,0,0,h);
-    shade.addColorStop(0,'rgba(12,24,76,.38)');shade.addColorStop(.42,'rgba(12,24,76,.04)');shade.addColorStop(1,'rgba(12,24,76,.9)');
-    ctx.fillStyle=shade;ctx.fillRect(0,0,w,h);
-  }else if(defaultIllustration.complete&&defaultIllustration.naturalWidth){
-    ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);
-    var fit=Math.min(1000/defaultIllustration.naturalWidth,1300/defaultIllustration.naturalHeight);
-    var iw=defaultIllustration.naturalWidth*fit,ih=defaultIllustration.naturalHeight*fit;
-    ctx.drawImage(defaultIllustration,(w-iw)/2,100,iw,ih);
-  }else{
-    var bg=ctx.createLinearGradient(0,0,w,h);
-    bg.addColorStop(0,'#7885c4');bg.addColorStop(.5,'#33458f');bg.addColorStop(1,'#17245e');
-    ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);
-    ctx.beginPath();ctx.moveTo(-50,1080);ctx.bezierCurveTo(250,820,650,1260,1140,850);ctx.strokeStyle='rgba(255,255,255,.55)';ctx.lineWidth=10;ctx.setLineDash([4,22]);ctx.lineCap='round';ctx.stroke();ctx.setLineDash([]);
-    ctx.beginPath();ctx.arc(860,410,115,0,Math.PI*2);ctx.fillStyle='rgba(255,255,255,.16)';ctx.fill();
-  }
-  ctx.fillStyle='#fff';ctx.textBaseline='top';
-  var lightCard=!photo&&defaultIllustration.complete&&defaultIllustration.naturalWidth;
-  var primary=lightCard?'#1d2d7a':'#fff',secondary=lightCard?'#5a67a3':'rgba(255,255,255,.82)';
-  ctx.fillStyle=primary;ctx.font='800 38px Nunito, sans-serif';ctx.fillText("ŠIMI'S RUNNING DIARY",76,58);
-  ctx.font='700 32px Nunito, sans-serif';ctx.fillStyle=secondary;
-  ctx.fillText(id===N?'SEZÓNA 2027':'MARATÓN 2027',78,1460);
-  ctx.font='700 100px Caveat, cursive';ctx.fillStyle=primary;
-  var title=id===N?'Cieľová rovinka':r.city;
-  ctx.fillText(title,72,1510,936);
-  ctx.font='700 38px Nunito, sans-serif';ctx.fillStyle=secondary;
-  if(id===N){
-    ctx.fillText(N+' maratónov · '+nf(N*MARATHON)+' km',78,1620);
-  }else{
-    ctx.fillText(r.when,78,1620,920);
-    var time=st.d[id]&&st.d[id].t;
-    if(time)ctx.fillText('Čas v cieli · '+time,78,1670,920);
-  }
-  ctx.font='600 42px Nunito, sans-serif';ctx.fillStyle=primary;
-  wrapCardText(ctx,$('#cardCaption').value,78,1735,920,50,2);
-  ctx.font='700 28px Nunito, sans-serif';ctx.fillStyle=secondary;
-  ctx.fillText('42,195 KM · JEDEN KROK ZA DRUHÝM',78,1865,920);
-}
-function updateCard(){
-  var token=++cardRender,selected=$('#cardPhoto').value;
-  var source=selected&&cardPhotos[Number(selected)]&&cardPhotos[Number(selected)].src;
-  if(!source){drawCard(null);return;}
-  var img=new Image();
-  img.onload=function(){if(token===cardRender)drawCard(img);};
-  img.onerror=function(){if(token===cardRender){drawCard(null);$('#cardStatus').textContent='Fotku sa nepodarilo načítať.';}};
-  img.src=source;
-}
-var defaultIllustration=new Image();
-defaultIllustration.onload=function(){if(openId!==null&&!$('#cardPhoto').value)drawCard(null);};
-defaultIllustration.src='static/simi.jpeg';
-function syncCardPhotos(){
-  var select=$('#cardPhoto'),previous=select.value;
-  cardPhotos=[];
-  function collect(id){
-    entriesOf(id).forEach(function(entry){
-      (entry.imgs||[]).forEach(function(src,index){
-        cardPhotos.push({src:src,label:(id===N?'Sezóna':RACES[id].city)+' · '+fmt(entry.date)+' · Fotka '+(index+1)});
-      });
-    });
-  }
-  if(openId===N)RACES.forEach(function(r){collect(r.i);});else collect(openId);
-  select.innerHTML='<option value="">Bez fotky</option>';
-  cardPhotos.forEach(function(photo,index){
-    var option=document.createElement('option');option.value=String(index);option.textContent=photo.label;select.appendChild(option);
-  });
-  if(previous&&Number(previous)<cardPhotos.length)select.value=previous;
-  $('#cardStatus').textContent=cardPhotos.length?'Vyber fotku z uložených zápisov.':'Používa sa Simiho ilustrácia. Fotku môžeš pridať do zápisu nižšie.';
-  updateCard();
-}
-function canvasBlob(){
-  return new Promise(function(resolve,reject){
-    cardCanvas.toBlob(function(blob){if(blob)resolve(blob);else reject(new Error('Export pohľadnice sa nepodaril.'));},'image/png');
-  });
-}
-function downloadCard(blob){
-  var url=URL.createObjectURL(blob),link=document.createElement('a');
-  link.href=url;link.download='simi-running-diary-'+(openId===N?'ciel':RACES[openId].city.toLowerCase().replace(/[^a-z0-9]+/g,'-'))+'.png';
-  document.body.appendChild(link);link.click();link.remove();setTimeout(function(){URL.revokeObjectURL(url);},1000);
-}
-$('#cardPhoto').addEventListener('change',updateCard);
-$('#cardCaption').addEventListener('input',updateCard);
-$('#downloadCardBtn').addEventListener('click',function(){
-  $('#cardStatus').textContent='Pripravujem pohľadnicu…';
-  canvasBlob().then(function(blob){downloadCard(blob);$('#cardStatus').textContent='Pohľadnica sa stiahla ako obrázok PNG.';})
-    .catch(function(err){$('#cardStatus').textContent=err.message;});
-});
-$('#shareCardBtn').addEventListener('click',function(){
-  var status=$('#cardStatus');
-  status.textContent='Pripravujem pohľadnicu…';
-  canvasBlob().then(async function(blob){
-    var file=new File([blob],'simi-running-diary-story.png',{type:'image/png'});
-    if(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){
-      try{await navigator.share({files:[file],title:"Šimi's Running Diary",text:'Môj maratónsky príbeh 2027'});status.textContent='V zdieľacom menu vyber Instagram Stories.';}
-      catch(err){if(err.name!=='AbortError')status.textContent='Zdieľanie sa nepodarilo. Skús pohľadnicu stiahnuť.';}
-    }else{
-      downloadCard(blob);status.textContent='Priame zdieľanie tu nie je podporované. Obrázok sa stiahol — pridaj ho do Instagram príbehu.';
-    }
-  }).catch(function(err){status.textContent=err.message;});
-});
-function today(){var t=new Date();return t.getFullYear()+'-'+pad(t.getMonth()+1)+'-'+pad(t.getDate());}
-
-var modal=$('#modal'), form=$('#addForm'), addBtn=$('#addBtn'), doneBtn=$('#doneBtn'), timeWrap=$('#timeWrap'), fTime=$('#fTime'), tStatus=$('#tStatus');
-function syncRun(){
-  var id=openId, box=$('#runBox');
-  box.hidden=(id===N);if(id===N)return;
-  var dd=st.d[id]||{}, on=!!dd.done;
-  doneBtn.setAttribute('aria-pressed',on?'true':'false');
-  doneBtn.textContent=on?'Zabehnuté':'Mám zabehnuté';
-  doneBtn.classList.toggle('fill',on);
-  timeWrap.hidden=!on;fTime.value=dd.t||'';tStatus.textContent='';
-}
-function openStop(id,el){
-  openId=id;opener=el;
-  var isF=id===N, r=RACES[id];
-  $('#mKicker').textContent=isF?'Cieľ':'Zastávka '+(id+1)+' z '+N;
-  $('#mTitle').textContent=isF?'Cieľová rovinka':r.city;
-  $('#mSub').textContent=isF?'2027 · '+N+' z '+N:r.race+' · '+r.when;
-  $('#cardCaption').value='Každý kilometer stál za to.';
-  form.hidden=true;addBtn.hidden=false;$('#fStatus').textContent='';
-  syncRun();render();syncCardPhotos();modal.hidden=false;document.body.style.overflow='hidden';
-  modal.querySelector('.x').focus();
-}
-function closeModal(){modal.hidden=true;document.body.style.overflow='';if(opener&&opener.focus)opener.focus();}
-$('#gStops').addEventListener('click',function(ev){var g=ev.target.closest('.stop');if(g)openStop(+g.getAttribute('data-i'),g);});
-$('#gStops').addEventListener('keydown',function(ev){if(ev.key==='Enter'||ev.key===' '){var g=ev.target.closest('.stop');if(g){ev.preventDefault();openStop(+g.getAttribute('data-i'),g);}}});
-modal.addEventListener('click',function(ev){if(ev.target.closest('[data-close]'))closeModal();});
-addEventListener('keydown',function(ev){if(ev.key==='Escape'&&!modal.hidden)closeModal();});
-addBtn.addEventListener('click',function(){form.reset();$('#fDate').value=today();$('#fStatus').textContent='';form.hidden=false;addBtn.hidden=true;$('#fText').focus();});
-$('#cancelBtn').addEventListener('click',function(){form.hidden=true;addBtn.hidden=false;});
-
-doneBtn.addEventListener('click',function(){
-  var dd=st.d[openId]=st.d[openId]||{};
-  dd.done=!dd.done;
-  var ok=persist();syncRun();refresh();
-  updateCard();
-  if(!ok)tStatus.textContent='Pamäť prehliadača je plná, zmena je vidieť len počas tejto návštevy.';
-});
-fTime.addEventListener('change',function(){
-  var v=parseTime(fTime.value);
-  if(v===null){tStatus.textContent='Zadaj čas v tvare h:mm:ss, napr. 3:45:12.';return;}
-  (st.d[openId]=st.d[openId]||{done:true}).t=v;
-  fTime.value=v;
-  var ok=persist();refresh();
-  updateCard();
-  tStatus.textContent=ok?(v?'Čas uložený.':'Čas odstránený.'):'Pamäť prehliadača je plná, čas je vidieť len počas tejto návštevy.';
-});
-
-function shrink(file){return new Promise(function(res,rej){
-  var u=URL.createObjectURL(file),im=new Image();
-  im.onload=function(){var s=Math.min(1,900/Math.max(im.width,im.height)),c=document.createElement('canvas');
-    c.width=Math.round(im.width*s);c.height=Math.round(im.height*s);c.getContext('2d').drawImage(im,0,0,c.width,c.height);
-    URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',0.8));};
-  im.onerror=function(){URL.revokeObjectURL(u);rej(new Error('img'));};im.src=u;});}
-
-form.addEventListener('submit',function(ev){
-  ev.preventDefault();
-  var fs=$('#fStatus'),files=Array.prototype.slice.call($('#fFiles').files),text=$('#fText').value.trim(),date=$('#fDate').value||today();
-  if(!text&&!files.length){fs.textContent='Pridaj aspoň fotku, video alebo pár slov.';return;}
-  fs.textContent='Ukladám…';
-  var imgs=files.filter(function(f){return f.type.indexOf('image/')===0;}), vs=files.filter(function(f){return f.type.indexOf('video/')===0;});
-  Promise.all(imgs.map(function(f){return shrink(f).catch(function(){return null;});})).then(function(done){
-    var ok=done.filter(Boolean), id='e'+Date.now();
-    var e={id:id,date:date,t:Date.now(),text:text,imgs:ok,nv:vs.length};
-    if(vs.length)vids[id]=vs.map(function(f){return URL.createObjectURL(f);});
-    (st.e[openId]=st.e[openId]||[]).push(e);
-    var saved=persist();
-    refresh();render();syncCardPhotos();form.hidden=true;addBtn.hidden=false;
-    fs.textContent=saved?'':'Pamäť prehliadača je plná, zápis je vidieť len počas tejto návštevy.';
-  });
-});
+window.setupPostcards({ RACES: RACES, N: N });
 })();
 </script>
 
