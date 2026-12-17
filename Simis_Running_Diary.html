@@ -11,18 +11,33 @@
   --ink-soft:#5a67a3;   /* secondary text */
   --line-soft:#cfd6ee;  /* light blue accents */
   --wash:#f3f5fc;       /* placeholder tiles */
-  --bg:#ffffff;
+  --bg:#fcfdff;
   --hand:'Caveat','Segoe Print','Bradley Hand',cursive;
   --body:'Nunito',system-ui,-apple-system,'Segoe UI',sans-serif;
 }
 *{box-sizing:border-box}
-body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.5;
+body{background-color:var(--bg);background-image:linear-gradient(rgba(29,45,122,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(29,45,122,.07) 1px,transparent 1px);background-size:24px 24px;color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.5;
   padding-block:0;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
-.col{max-width:600px;margin-inline:auto}
+.col{position:relative;z-index:1;max-width:600px;margin-inline:auto}
 .hero{padding-block:48px 8px}
-.eyebrow{margin:0 0 4px;font-weight:800;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-soft)}
-h1{margin:0;font-family:var(--hand);font-weight:700;font-size:clamp(54px,14vw,104px);line-height:.92;text-wrap:balance}
+.eyebrow{margin:0 0 18px;font-weight:800;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-soft)}
+h1{margin:0;font-family:var(--hand);font-weight:700;font-size:clamp(54px,14vw,104px);line-height:1.15;text-wrap:balance}
 .lede{margin:16px 0 0;max-width:52ch;font-size:17px;color:var(--ink-soft)}
+.drift{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}
+.drift span{position:absolute;top:-8vh;left:var(--x);color:var(--ink-soft);font-family:var(--hand);font-size:var(--size);line-height:1;opacity:.28;animation:drift-down var(--duration) linear var(--delay) infinite}
+.drift span:nth-child(1){--x:5%;--size:20px;--duration:34s;--delay:-8s}
+.drift span:nth-child(2){--x:16%;--size:16px;--duration:39s;--delay:-24s}
+.drift span:nth-child(3){--x:27%;--size:22px;--duration:31s;--delay:-16s}
+.drift span:nth-child(4){--x:38%;--size:14px;--duration:42s;--delay:-33s}
+.drift span:nth-child(5){--x:49%;--size:19px;--duration:36s;--delay:-12s}
+.drift span:nth-child(6){--x:60%;--size:15px;--duration:40s;--delay:-29s}
+.drift span:nth-child(7){--x:71%;--size:22px;--duration:33s;--delay:-20s}
+.drift span:nth-child(8){--x:82%;--size:16px;--duration:38s;--delay:-6s}
+.drift span:nth-child(9){--x:93%;--size:20px;--duration:35s;--delay:-27s}
+.drift span:nth-child(10){--x:11%;--size:13px;--duration:43s;--delay:-38s}
+.drift span:nth-child(11){--x:54%;--size:17px;--duration:37s;--delay:-31s}
+.drift span:nth-child(12){--x:88%;--size:14px;--duration:41s;--delay:-18s}
+@keyframes drift-down{to{transform:translate3d(30px,110vh,0) rotate(180deg)}}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(138px,1fr));gap:12px;margin:24px 0 0;padding:0;list-style:none}
 .stat{min-width:0;border:3px solid var(--ink);border-radius:16px;padding:10px 14px 12px;background:#fff}
 .stat:nth-child(odd){transform:rotate(-.7deg)}
@@ -63,13 +78,11 @@ h1{margin:0;font-family:var(--hand);font-weight:700;font-size:clamp(54px,14vw,10
 .pill .bar{width:72px;height:10px;border:3px solid var(--ink);border-radius:999px;overflow:hidden}
 .pill .bar i{display:block;height:100%;width:0;background:var(--ink);transition:width .3s}
 
-.modal{position:fixed;inset:0;z-index:50;display:grid;place-items:end center}
+.modal{position:fixed;inset:0;z-index:50;display:grid;place-items:center}
 .backdrop{position:absolute;inset:0;background:rgba(29,45,122,.3)}
-.sheet{position:relative;width:min(580px,100%);max-height:90vh;max-height:90dvh;overflow:auto;background:#fff;border:3px solid var(--ink);
-  border-radius:26px 26px 0 0;padding:28px max(20px,env(safe-area-inset-left,0px)) calc(24px + env(safe-area-inset-bottom,0px))}
-@media(min-width:640px){.modal{place-items:center}.sheet{border-radius:26px;box-shadow:8px 8px 0 var(--line-soft)}}
-.x{position:absolute;top:14px;right:14px;width:44px;height:44px;border:3px solid var(--ink);border-radius:50%;background:#fff;color:var(--ink);display:grid;place-items:center;cursor:pointer}
-.x:focus-visible,.btn:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.sheet{position:relative;width:min(360px,calc(100vw - 40px),calc((100dvh - 180px)*.5625));max-height:90vh;max-height:90dvh;overflow:visible;background:transparent;border:0;border-radius:0;padding:0}
+.x{position:absolute;z-index:4;top:-14px;right:-14px;width:40px;height:40px;border:3px solid var(--ink);border-radius:50%;background:#fff;color:var(--ink);display:grid;place-items:center;cursor:pointer;box-shadow:2px 2px 0 var(--line-soft)}
+.x:focus-visible,.btn:focus-visible,input:focus-visible,textarea:focus-visible,.photo-target:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
 .kicker{margin:0;font-weight:800;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-soft)}
 .sheet h2{margin:2px 56px 0 0;font-family:var(--hand);font-weight:700;font-size:54px;line-height:1}
 .msub{margin:4px 0 0;color:var(--ink-soft);font-weight:600}
@@ -90,17 +103,25 @@ h1{margin:0;font-family:var(--hand);font-weight:700;font-size:clamp(54px,14vw,10
 .actions{margin-top:28px}
 .btn{font:800 15px var(--body);color:var(--ink);background:#fff;border:3px solid var(--ink);border-radius:999px;padding:9px 20px;cursor:pointer}
 .btn.fill{background:var(--ink);color:#fff}
-.postcard{display:grid;grid-template-columns:minmax(0,240px) minmax(0,1fr);align-items:start;gap:18px;margin-top:22px}
-.postcard-preview{width:100%;overflow:hidden;border:3px solid var(--ink);border-radius:18px;background:var(--wash);box-shadow:6px 6px 0 var(--line-soft)}
+.postcard{display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;gap:10px;margin:0}
+.postcard-preview{position:relative;container-type:inline-size;width:min(100%,360px);overflow:hidden;border:3px solid var(--ink);border-radius:18px;background:var(--wash);box-shadow:6px 6px 0 var(--line-soft)}
 #storyCanvas{display:block;width:100%;height:auto}
-.postcard form{margin:0}
-.postcard .status{grid-column:1/-1}
-.postcard-help{margin:0;color:var(--ink-soft);font-size:13px;font-weight:600}
-.postcard-actions{display:flex;flex-wrap:wrap;gap:8px}
-.section-label{margin:28px 0 0;padding-top:18px;border-top:3px dashed var(--line-soft);font-family:var(--hand);font-size:30px;line-height:1}
-.saved-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:16px;margin:18px 0}
-.saved-card img{display:block;width:100%;border:2px solid var(--ink);border-radius:12px}
-.saved-card .btn{font-size:13px;margin-top:8px;padding:7px 12px}
+.postcard .editor{width:100%;align-items:center;margin:0}
+.card-edit{position:absolute;z-index:1;margin:0;min-height:0;padding:0;border:1px solid transparent;border-radius:0;background:#fffaf1;color:#242c37;text-transform:none;letter-spacing:normal;outline:none}
+.card-edit:hover{border-color:rgba(36,44,55,.35)}
+.card-edit:focus{border:1px dashed currentColor;outline:none}
+.card-city{left:9.7%;top:6.25%;width:77%;height:4.7%;background:var(--card-accent);color:#fff;font:800 6cqi/1 var(--body)}
+.card-date{left:9.7%;top:85.7%;width:52%;height:2.7%;font:700 3cqi/1 var(--body)}
+.card-line{left:9.7%;width:54%;height:3.65%;font:600 4.45cqi/1 var(--hand)}
+.card-line:nth-of-type(3){top:63.8%}
+.card-line:nth-of-type(4){top:68.1%}
+.card-line:nth-of-type(5){top:72.4%}
+.card-line:nth-of-type(6){top:76.7%}
+.photo-target{position:absolute;z-index:2;left:6.5%;top:14.84%;width:87%;height:39.06%;display:grid;place-items:center;padding:8px;border:2px dashed transparent;border-radius:4px;background:transparent;color:#fff;font:800 4cqi var(--body);cursor:pointer}
+.photo-target span{padding:6px 12px;border-radius:999px;background:rgba(29,45,122,.8);opacity:0;transition:opacity .15s}
+.photo-target:hover,.photo-target:focus-visible{border-color:#fff;background:rgba(29,45,122,.16)}
+.photo-target:hover span,.photo-target:focus-visible span{opacity:1}
+.postcard-toolbar{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px}
 .logout{margin-top:18px}
 form{display:flex;flex-direction:column;gap:14px;margin-top:4px}
 label{display:flex;flex-direction:column;gap:6px;font-weight:800;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft)}
@@ -109,10 +130,11 @@ textarea{min-height:96px;resize:vertical}
 input[type=file]{border-style:dashed;padding:12px}
 .row{display:flex;gap:10px;flex-wrap:wrap}
 .status{margin:0;min-height:1.5em;font-weight:700;font-size:14px;color:var(--ink-soft)}
-@media(max-width:520px){.postcard{grid-template-columns:minmax(0,1fr)}.postcard-preview{width:min(100%,220px);margin-inline:auto}.postcard form{gap:12px}}
-@media(prefers-reduced-motion:reduce){.moving,.stop:hover .wig,.stop.here .wig{animation:none}.pill .bar i{transition:none}}
+@media(max-width:520px){.postcard-preview{width:min(100%,320px)}}
+@media(prefers-reduced-motion:reduce){.drift{display:none}.moving,.stop:hover .wig,.stop.here .wig{animation:none}.pill .bar i{transition:none}}
 </style>
 
+<div class="drift" aria-hidden="true"><span>♡</span><span>·</span><span>✳</span><span>~</span><span>·</span><span>♡</span><span>✳</span><span>·</span><span>~</span><span>♡</span><span>·</span><span>✳</span></div>
 <header class="hero col">
   <p class="eyebrow">Rok 2027 · 14 maratónov</p>
   <h1>Šimi's Running Diary</h1>
@@ -152,35 +174,29 @@ input[type=file]{border-style:dashed;padding:12px}
 
 <div class="modal" id="modal" hidden>
   <div class="backdrop" data-close></div>
-  <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="mTitle">
-    <button class="x" type="button" data-close aria-label="Zavrieť obálku">
+  <section class="sheet" role="dialog" aria-modal="true" aria-label="Upraviť pohľadnicu">
+    <button class="x" type="button" data-close aria-label="Zavrieť pohľadnicu">
       <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M3 3 L15 15 M15 3 L3 15"/></svg>
     </button>
-    <p class="kicker" id="mKicker"></p>
-    <h2 id="mTitle"></h2>
-    <p class="msub" id="mSub"></p>
     <section class="postcard" aria-label="Vytvoriť pohľadnicu">
-      <div class="postcard-preview"><canvas id="storyCanvas" width="1080" height="1920" role="img" aria-label="Náhľad pohľadnice na Instagram príbeh"></canvas></div>
-      <form id="postcardForm">
-        <label for="cardTemplate">Štýl pohľadnice
-          <select id="cardTemplate"><option value="classic">Stará pohľadnica</option><option value="rose">Ružový denník</option></select>
-        </label>
-        <label for="cardPhoto">Jedna fotka z galérie
-          <input id="cardPhoto" type="file" accept="image/*" required>
-        </label>
-        <label for="cardCaption">Text pohľadnice
-          <textarea id="cardCaption" maxlength="160">Každý kilometer stál za to.</textarea>
-        </label>
-        <p class="postcard-help">Pohľadnica má formát Instagram príbehu (9:16). Na telefóne ju môžeš zdieľať cez menu zdieľania alebo stiahnuť.</p>
-        <div class="postcard-actions">
+      <form id="postcardForm" class="editor">
+        <div class="postcard-preview" id="postcardPreview">
+          <canvas id="storyCanvas" width="1080" height="1920" role="img" aria-label="Náhľad pohľadnice na Instagram príbeh"></canvas>
+          <input id="cardCity" class="card-edit card-city" aria-label="Upraviť mesto na pohľadnici" maxlength="40">
+          <input id="cardDate" class="card-edit card-date" aria-label="Upraviť dátum na pohľadnici" maxlength="32">
+          <input class="card-edit card-line" aria-label="Text pohľadnice, riadok 1" maxlength="45">
+          <input class="card-edit card-line" aria-label="Text pohľadnice, riadok 2" maxlength="45">
+          <input class="card-edit card-line" aria-label="Text pohľadnice, riadok 3" maxlength="45">
+          <input class="card-edit card-line" aria-label="Text pohľadnice, riadok 4" maxlength="45">
+          <button class="photo-target" id="photoTarget" type="button" aria-label="Pridať alebo zmeniť fotku"><span id="photoTargetLabel">Pridať fotku</span></button>
+          <input id="cardPhoto" type="file" accept="image/*" hidden>
+        </div>
+        <div class="postcard-toolbar" aria-label="Nástroje pohľadnice">
           <button class="btn fill" type="submit" id="saveCardBtn">Uložiť pohľadnicu</button>
         </div>
         <p class="status" id="cardStatus" aria-live="polite"></p>
       </form>
     </section>
-    <h3 class="section-label">Moje pohľadnice</h3>
-    <p class="status" id="savedStatus" role="status"></p>
-    <div class="saved-cards" id="savedCards"></div>
   </section>
 </div>
 
