@@ -4,6 +4,8 @@ A private Astro site on Cloudflare Workers. Postcards are rendered on the phone 
 
 Each marathon postcard has one photo, four handwritten message lines and a city-specific stamp and background. The prefilled postal code identifies the city centre, not the race venue; the final stop has no postal code.
 
+The photo appears in a landscape Polaroid-style frame; its crop can be repositioned and zoomed before saving. Previously saved postcards remain unchanged.
+
 ## Cloudflare setup
 
 1. Enable R2 on your Cloudflare account and create a bucket named `simis-running-diary-postcards` (or change `bucket_name` in `wrangler.jsonc`). Keep public access disabled. R2 requires a subscription and may charge for use above the free allowance.

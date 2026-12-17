@@ -1,0 +1,214 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+
+function postcardEditor() {
+  const calls = [];
+  const context = {
+    font: '',
+    createLinearGradient: () => ({
+      addColorStop(offset, color) { calls.push({ type: 'colorStop', offset, color }); }
+    }),
+    fillRect(x, y, width, height) { calls.push({ type: 'rect', x, y, width, height, color: this.fillStyle }); },
+    save() {}, restore() {},
+    translate(x, y) { calls.push({ type: 'translate', x, y }); },
+    scale() {}, rotate(angle) { calls.push({ type: 'rotate', angle }); },
+    drawImage(image, ...args) { calls.push({ type: 'image', args }); },
+    stroke(path) { if (path) calls.push({ type: 'path', path: path.data, color: this.strokeStyle }); },
+    strokeRect() {}, setLineDash() {}, beginPath() {}, arc() {},
+    measureText(text) {
+      return { width: text.length * Number(this.font.match(/(\d+)px/)?.[1] || 1) * 0.6 };
+    },
+    fillText(text, x, y) { calls.push({ text, x, y }); }
+  };
+  const elements = {};
+  function element(id) {
+    return elements[id] ||= {
+      value: '', hidden: false, textContent: '', dataset: {},
+      style: { setProperty() {} },
+      handlers: {},
+      addEventListener(type, handler) { this.handlers[type] = handler; },
+      focus() {},
+      querySelector() { return element('close'); }
+    };
+  }
+  element('storyCanvas').getContext = () => context;
+  element('postcardForm').reset = () => {};
+  element('modal').hidden = true;
+  const document = {
+    activeElement: null,
+    body: { style: {} },
+    fonts: { ready: new Promise(() => {}) },
+    querySelector: selector => element(selector.slice(1))
+  };
+  const window = {};
+  let selectedFile;
+  const blobURL = { createObjectURL(file) { selectedFile = file; return 'blob:photo'; }, revokeObjectURL() {} };
+  class Image {
+    set src(value) {
+      this.naturalWidth = selectedFile.width;
+      this.naturalHeight = selectedFile.height;
+      this.onload();
+    }
+  }
+  runInNewContext(readFileSync(new URL('../public/postcards.js', import.meta.url), 'utf8'), {
+    window, document, Image, URL: blobURL,
+    Path2D: class { constructor(data) { this.data = data; } },
+    addEventListener() {}
+  });
+  window.setupPostcards({
+    RACES: [
+      { city: 'Luxor', when: '8. januára 2027' },
+      { city: 'Madeira', when: '31. januára 2027' }
+    ],
+    N: 14
+  });
+  element('gStops').handlers.click({ target: { closest: () => ({ dataset: { i: '0' } }) } });
+  return { element, calls };
+}
+
+test('draws the selected city stamp motif on the background even with a photo', () => {
+  const { element, calls } = postcardEditor();
+  const motifs = [];
+  for (const id of ['0', '1']) {
+    element('gStops').handlers.click({ target: { closest: () => ({ dataset: { i: id } }) } });
+    element('cardPhoto').files = [{ width: 1200, height: 800 }];
+    element('cardPhoto').handlers.change();
+    calls.length = 0;
+    element('cardPace').handlers.input();
+    const background = calls.find(call => call.type === 'path' && call.color === 'rgba(255,255,255,.12)');
+    const stamp = calls.find(call => call.type === 'path' && call.color === 'rgba(255,255,255,.9)');
+    assert.ok(background && stamp);
+    assert.equal(background.path, stamp.path);
+    assert.ok(calls.indexOf(background) < calls.findIndex(call => call.type === 'image'));
+    motifs.push(background.path);
+  }
+  assert.notEqual(motifs[0], motifs[1]);
+});
+
+test('centers landscape and portrait photos inside the tilted landscape polaroid', () => {
+  const { element, calls } = postcardEditor();
+  const luxorColor = calls.find(call => call.type === 'colorStop' && call.offset === 0).color;
+  element('gStops').handlers.click({ target: { closest: () => ({ dataset: { i: '1' } }) } });
+  for (const [width, height] of [[1200, 800], [800, 1200]]) {
+    calls.length = 0;
+    element('cardPhoto').files = [{ width, height }];
+    element('cardPhoto').handlers.change();
+    const color = calls.find(call => call.type === 'colorStop' && call.offset === 0).color;
+    assert.notEqual(color, luxorColor);
+    const image = calls.find(call => call.type === 'image');
+    const [sx, sy, sw, sh, dx, dy, dw, dh] = image.args;
+    assert.equal(sx * 2 + sw, width);
+    assert.equal(sy * 2 + sh, height);
+    assert.deepEqual([dx, dy, dw, dh], [-435, -355, 870, 650]);
+    assert.ok(Math.abs(sw / sh - 870 / 650) < 1e-10);
+    assert.ok(calls.some(call => call.type === 'rotate' && call.angle === -.035));
+  }
+});
+
+test('zooms and positions the crop within the image and resets it for a new photo', () => {
+  const { element, calls } = postcardEditor();
+  element('cardPhoto').files = [{ width: 1200, height: 800 }];
+  element('cardPhoto').handlers.change();
+  assert.equal(element('cropButton').hidden, false);
+  element('cropButton').handlers.click();
+  assert.equal(element('cropPanel').hidden, false);
+
+  element('cropZoom').value = '2';
+  element('cropX').value = '100';
+  element('cropY').value = '0';
+  calls.length = 0;
+  element('cropZoom').handlers.input();
+  const [sx, sy, sw, sh] = calls.find(call => call.type === 'image').args;
+  assert.equal(sx + sw, 1200);
+  assert.equal(sy, 0);
+  assert.ok(sw < 600);
+  assert.equal(sh, 400);
+
+  element('cardPhoto').handlers.change();
+  assert.equal(element('cropX').value, '50');
+  assert.equal(element('cropY').value, '50');
+  assert.equal(element('cropZoom').value, '1');
+  assert.equal(element('cropPanel').hidden, true);
+});
+
+test('prefills the selected race date and allows editing it', () => {
+  const { element, calls } = postcardEditor();
+  assert.equal(element('cardDate').value, '8. januára 2027');
+  assert.ok(calls.some(call => call.text === '8. januára 2027' && call.x === 84 && call.y === 335));
+
+  element('gStops').handlers.click({ target: { closest: () => ({ dataset: { i: '1' } }) } });
+  assert.equal(element('cardDate').value, '31. januára 2027');
+  element('cardDate').value = '1. februára 2027';
+  element('cardDate').handlers.input();
+  assert.ok(calls.some(call => call.text === '1. februára 2027' && call.x === 84 && call.y === 335));
+});
+
+test('draws distance and editable pace on the postcard', () => {
+  const { element, calls } = postcardEditor();
+  calls.length = 0;
+  element('cardPace').value = '5:12';
+  element('cardPace').handlers.input();
+  assert.ok(calls.some(call => call.text === '42,195' && call.y === 1355));
+  assert.ok(calls.some(call => call.text === '5:12' && call.y === 1355));
+});
+
+test('draws the diary title only in the upper right', () => {
+  const { calls } = postcardEditor();
+  const titles = calls.filter(call => call.text === "ŠIMI'S RUNNING DIARY");
+  assert.equal(titles.length, 1);
+  assert.equal(titles[0].x, 1000);
+  assert.equal(titles[0].y, 90);
+});
+
+test('draws the stamp, postmark and postal code in the lower right', () => {
+  const { calls } = postcardEditor();
+  assert.ok(calls.some(call => call.type === 'translate' && call.x === 785 && call.y === 1430));
+  assert.ok(calls.some(call => call.type === 'translate' && call.x === 795 && call.y === 1650));
+  assert.ok(calls.some(call => call.text === '85951' && call.x === 790 && call.y === 1710));
+  assert.ok(calls.some(call => call.text === 'PSČ' && call.x === 790 && call.y === 1685));
+});
+
+test('draws the signature without the footer slogan', () => {
+  const { calls } = postcardEditor();
+  const signature = calls.find(call => call.text === 's láskou, Šimi ♡');
+  assert.equal(signature.x, 84);
+  assert.ok(signature.y < 1720);
+  assert.ok(!calls.some(call => call.text === 'ONE CITY. ONE MARATHON. ONE STORY.'));
+});
+
+test('preserves line breaks and blank lines in the message', () => {
+  const { element, calls } = postcardEditor();
+  const message = 'Prvý riadok\n\nTretí riadok\nŠtvrtý\nPiaty';
+  calls.length = 0;
+  element('cardMessage').value = message;
+  element('cardMessage').handlers.input();
+  assert.equal(element('cardMessage').value, message);
+  const lines = calls.filter(call => typeof call.text === 'string' && call.x === 84 && call.y >= 1500 && call.y < 1660);
+  assert.deepEqual(lines.map(call => call.text), ['Prvý riadok', '', 'Tretí riadok', 'Štvrtý', 'Piaty']);
+  assert.deepEqual(lines.map(call => call.y), [1500, 1532, 1564, 1596, 1628]);
+});
+
+test('draws white writing lines that follow the message line spacing', () => {
+  const { element, calls } = postcardEditor();
+  for (const [message, expected] of [['', [1538, 1578, 1618, 1658]], ['a\nb\nc\nd\ne', [1530, 1562, 1594, 1626, 1658]]]) {
+    calls.length = 0;
+    element('cardMessage').value = message;
+    element('cardMessage').handlers.focus();
+    const rules = calls.filter(call => call.type === 'rect' && call.color === 'rgba(255,255,255,.55)');
+    assert.deepEqual(rules.map(rule => rule.y), expected);
+    assert.ok(rules.every(rule => rule.x === 84 && rule.width === 590));
+  }
+});
+
+test('wraps a single message into at most four lines without losing long words', () => {
+  const { element, calls } = postcardEditor();
+  const message = 'A long marathon story ' + 'W'.repeat(150);
+  calls.length = 0;
+  element('cardMessage').value = message;
+  element('cardMessage').handlers.input();
+  const lines = calls.filter(call => call.text && call.x === 84 && call.y >= 1500 && call.y <= 1620);
+  assert.ok(lines.length > 1 && lines.length <= 4);
+  assert.equal(lines.map(line => line.text).join('').replace(/\s/g, ''), message.replace(/\s/g, ''));
+});

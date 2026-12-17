@@ -2,8 +2,11 @@ window.setupPostcards = function ({ RACES, N }) {
   const $ = selector => document.querySelector(selector);
   const canvas = $('#storyCanvas'), ctx = canvas.getContext('2d');
   const modal = $('#modal'), form = $('#postcardForm'), photoInput = $('#cardPhoto');
-  const cityInput = $('#cardCity'), dateInput = $('#cardDate'), lines = [...document.querySelectorAll('.card-line')];
-  const preview = $('#postcardPreview'), photoTarget = $('#photoTarget'), photoTargetLabel = $('#photoTargetLabel');
+  const cityInput = $('#cardCity'), dateInput = $('#cardDate');
+  const paceInput = $('#cardPace'), messageInput = $('#cardMessage');
+  const photoTarget = $('#photoTarget'), photoTargetLabel = $('#photoTargetLabel');
+  const cropPanel = $('#cropPanel'), cropButton = $('#cropButton');
+  const cropX = $('#cropX'), cropY = $('#cropY'), cropZoom = $('#cropZoom');
   const status = $('#cardStatus');
   // Postal codes identify the city centre, rather than a specific race address.
   const places = [
@@ -37,80 +40,148 @@ window.setupPostcards = function ({ RACES, N }) {
     ctx.restore();
   }
 
-  function draw() {
-    const ink = '#242c37';
-    preview.style.setProperty('--card-accent', place.accent);
+  function wrapMessage(text, width) {
+    const result = [];
+    for (const paragraph of text.split(/\r\n|\r|\n/)) {
+      let line = '';
+      for (const word of paragraph.trim().split(/\s+/).filter(Boolean)) {
+        const combined = line ? `${line} ${word}` : word;
+        if (ctx.measureText(combined).width <= width) {
+          line = combined;
+          continue;
+        }
+        if (line) result.push(line);
+        line = '';
+        for (const character of word) {
+          if (line && ctx.measureText(line + character).width > width) {
+            result.push(line);
+            line = '';
+          }
+          line += character;
+        }
+      }
+      result.push(line);
+    }
+    return result;
+  }
+
+  function draw(includeMessage = document.activeElement !== messageInput) {
     const background = ctx.createLinearGradient(0, 0, 1080, 1920);
-    background.addColorStop(0, place.light);
-    background.addColorStop(1, place.accent);
+    background.addColorStop(0, place.accent);
+    background.addColorStop(1, '#101725');
     ctx.fillStyle = background;
     ctx.fillRect(0, 0, 1080, 1920);
-    landmark(-210, 890, 1000, 'rgba(255,255,255,.2)');
-    landmark(620, 1610, 620, 'rgba(255,255,255,.2)');
-    ctx.fillStyle = place.accent;
-    ctx.fillRect(0, 0, 1080, 250);
-    ctx.fillStyle = '#fff';
-    ctx.textBaseline = 'top';
-    ctx.font = '800 25px Nunito, sans-serif';
-    ctx.fillText('POHĽADNICA Z CIEĽA  /  2027', 105, 68);
-    ctx.font = '800 65px Nunito, sans-serif';
-    ctx.fillText(cityInput.value, 105, 120, 830);
+    const shade = ctx.createLinearGradient(0, 0, 0, 1920);
+    shade.addColorStop(0, 'rgba(10,15,24,.75)');
+    shade.addColorStop(.32, 'rgba(10,15,24,.16)');
+    shade.addColorStop(.52, 'rgba(10,15,24,.55)');
+    shade.addColorStop(.78, 'rgba(10,15,24,.78)');
+    shade.addColorStop(1, 'rgba(10,15,24,.93)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, 0, 1080, 1920);
+    landmark(-100, 1100, 1150, 'rgba(255,255,255,.12)');
 
-    ctx.fillStyle = '#fffaf1';
-    ctx.fillRect(70, 285, 940, 750);
+    ctx.save();
+    ctx.translate(540, 840);
+    ctx.rotate(-.035);
+    ctx.shadowColor = 'rgba(10,15,24,.3)';
+    ctx.shadowBlur = 28;
+    ctx.shadowOffsetY = 12;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(-465, -385, 930, 770);
+    ctx.shadowColor = 'transparent';
     if (photo) {
-      const scale = Math.max(940 / photo.naturalWidth, 750 / photo.naturalHeight);
-      const width = photo.naturalWidth * scale, height = photo.naturalHeight * scale;
-      ctx.save();
-      ctx.beginPath(); ctx.rect(70, 285, 940, 750); ctx.clip();
-      ctx.drawImage(photo, 70 + (940 - width) / 2, 285 + (750 - height) / 2, width, height);
-      ctx.restore();
+      const scale = Math.max(870 / photo.naturalWidth, 650 / photo.naturalHeight) * Number(cropZoom.value);
+      const width = 870 / scale, height = 650 / scale;
+      ctx.drawImage(photo, (photo.naturalWidth - width) * Number(cropX.value) / 100,
+        (photo.naturalHeight - height) * Number(cropY.value) / 100,
+        width, height, -435, -355, 870, 650);
     } else {
-      ctx.textAlign = 'center'; ctx.fillStyle = place.accent; ctx.font = '700 48px Caveat, cursive';
-      ctx.fillText('Sem patrí tvoja fotka ♡', 540, 630); ctx.textAlign = 'left';
+      ctx.fillStyle = place.light;
+      ctx.fillRect(-435, -355, 870, 650);
+      landmark(-170, -160, 340, place.accent);
+      ctx.fillStyle = place.accent;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.font = '700 48px Caveat, cursive';
+      ctx.fillText('Sem patrí tvoja fotka ♡', 0, 70);
+    }
+    ctx.restore();
+
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#fff';
+    ctx.font = '800 25px Nunito, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText("ŠIMI'S RUNNING DIARY", 1000, 90);
+    ctx.textAlign = 'left';
+    ctx.font = '800 150px Nunito, sans-serif';
+    ctx.fillText(cityInput.value, 80, 155, 920);
+    ctx.font = '800 29px Nunito, sans-serif';
+    ctx.fillText(dateInput.value, 84, 335, 650);
+
+    ctx.fillStyle = 'rgba(255,255,255,.7)';
+    ctx.font = '800 23px Nunito, sans-serif';
+    ctx.fillText('VZDIALENOSŤ', 84, 1320);
+    ctx.fillText('TEMPO / KM', 580, 1320);
+    ctx.fillStyle = '#fff';
+    ctx.font = '800 66px Nunito, sans-serif';
+    ctx.fillText('42,195', 84, 1355);
+    ctx.font = '800 27px Nunito, sans-serif';
+    ctx.fillText('KM', 355, 1390);
+    ctx.font = '800 66px Nunito, sans-serif';
+    ctx.fillText(paceInput.value || '—:—', 580, 1355, 400);
+
+    ctx.fillStyle = 'rgba(255,255,255,.7)';
+    ctx.font = '800 23px Nunito, sans-serif';
+    ctx.fillText('POZDRAV Z CIEĽA', 84, 1460);
+    ctx.fillStyle = '#fff';
+    const maxLines = Math.max(4, messageInput.value.split(/\r\n|\r|\n/).length);
+    const lineHeight = 160 / maxLines;
+    let fontSize = Math.min(34, 34 * lineHeight / 40), messageLines;
+    do {
+      ctx.font = `600 ${fontSize}px Caveat, cursive`;
+      messageLines = wrapMessage(messageInput.value, 590);
+      if (messageLines.length <= maxLines || fontSize <= 1) break;
+      fontSize = Math.max(1, fontSize - 1);
+    } while (true);
+    messageInput.style.setProperty('--message-font-size', `${fontSize / 10.8}cqi`);
+    messageInput.style.setProperty('--message-line-height', `${lineHeight / 10.8}cqi`);
+    const ruleHeight = Math.min(2, lineHeight / 8);
+    ctx.fillStyle = 'rgba(255,255,255,.55)';
+    for (let i = 1; i <= maxLines; i++) {
+      ctx.fillRect(84, 1500 + i * lineHeight - ruleHeight, 590, ruleHeight);
+    }
+    ctx.fillStyle = '#fff';
+    if (includeMessage) {
+      messageLines.forEach((line, index) => ctx.fillText(line, 84, 1500 + index * lineHeight));
     }
 
-    ctx.fillStyle = '#fffaf1';
-    ctx.fillRect(55, 1095, 970, 610);
-    ctx.fillStyle = ink;
-    ctx.font = '800 25px Nunito, sans-serif';
-    ctx.fillText('POZDRAV Z MARATÓNU', 105, 1140);
-    ctx.strokeStyle = '#b7b5ac';
-    ctx.lineWidth = 2;
-    ctx.font = '600 48px Caveat, cursive';
-    lines.forEach((input, index) => {
-      const y = 1225 + index * 83;
-      ctx.fillText(input.value, 105, y, 580);
-      ctx.beginPath(); ctx.moveTo(105, y + 70); ctx.lineTo(685, y + 70); ctx.stroke();
-    });
-    ctx.font = '700 32px Nunito, sans-serif';
-    ctx.fillText(dateInput.value, 105, 1645, 560);
     ctx.save();
-    ctx.translate(755, 1160);
-    ctx.fillStyle = place.light;
-    ctx.fillRect(0, 0, 200, 245);
-    ctx.strokeStyle = '#fffaf1'; ctx.lineWidth = 7; ctx.setLineDash([5, 8]);
-    ctx.strokeRect(7, 7, 186, 231); ctx.setLineDash([]);
-    landmark(15, 47, 170, place.accent);
-    ctx.fillStyle = place.accent; ctx.textAlign = 'center';
+    ctx.translate(785, 1430);
+    ctx.rotate(.09);
+    ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 4; ctx.setLineDash([5, 9]);
+    ctx.strokeRect(0, 0, 190, 225); ctx.setLineDash([]);
+    landmark(10, 43, 170, 'rgba(255,255,255,.9)');
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
     ctx.font = '800 16px Nunito, sans-serif'; ctx.fillText(place.landmark, 100, 17, 170);
-    ctx.font = '800 19px Nunito, sans-serif'; ctx.fillText('42,195 KM', 100, 211);
+    ctx.font = '800 18px Nunito, sans-serif'; ctx.fillText('42,195 KM', 95, 190);
     ctx.restore();
     ctx.save();
-    ctx.translate(802, 1435); ctx.rotate(-.18);
-    ctx.strokeStyle = place.accent; ctx.lineWidth = 3;
+    ctx.translate(795, 1650); ctx.rotate(-.18);
+    ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.arc(0, 0, 55, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = place.accent; ctx.textAlign = 'center';
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
     ctx.font = '800 17px Nunito, sans-serif'; ctx.fillText('MARATÓN', 0, -18);
     ctx.font = '700 23px Caveat, cursive'; ctx.fillText('2027', 0, 7);
     ctx.restore();
     if (place.zip) {
-      ctx.fillStyle = ink; ctx.font = '600 46px Caveat, cursive';
-      ctx.fillText(place.zip, 755, 1560, 210);
-      ctx.font = '800 16px Nunito, sans-serif'; ctx.fillText('PSČ', 755, 1532);
+      ctx.fillStyle = '#fff'; ctx.font = '600 42px Caveat, cursive';
+      ctx.fillText(place.zip, 790, 1710, 190);
+      ctx.font = '800 16px Nunito, sans-serif'; ctx.fillText('PSČ', 790, 1685);
     }
-    ctx.fillStyle = '#fff'; ctx.font = '700 28px Caveat, cursive';
-    ctx.fillText("Šimi's Running Diary  /  42,195 km ♡", 70, 1790);
+    ctx.font = '700 38px Caveat, cursive';
+    ctx.fillText('s láskou, Šimi ♡', 84, 1700);
   }
 
   function canvasBlob() {
@@ -129,6 +200,7 @@ window.setupPostcards = function ({ RACES, N }) {
   function openStop(id, element) {
     openId = id; opener = element; photo = null; photoVersion++;
     form.reset();
+    resetCrop();
     const race = id === N ? { city: 'Cieľová rovinka', when: '2027' } : RACES[id];
     cityInput.value = race.city;
     dateInput.value = race.when;
@@ -137,6 +209,11 @@ window.setupPostcards = function ({ RACES, N }) {
     status.textContent = '';
     draw(); modal.hidden = false; document.body.style.overflow = 'hidden';
     modal.querySelector('.x').focus();
+  }
+
+  function resetCrop() {
+    cropX.value = '50'; cropY.value = '50'; cropZoom.value = '1';
+    cropPanel.hidden = true; cropButton.hidden = true;
   }
 
   function close() {
@@ -157,19 +234,25 @@ window.setupPostcards = function ({ RACES, N }) {
   });
   modal.addEventListener('click', event => { if (event.target.closest('[data-close]')) close(); });
   addEventListener('keydown', event => { if (event.key === 'Escape' && !modal.hidden) close(); });
-  [cityInput, dateInput, ...lines].forEach(input => input.addEventListener('input', draw));
+  [cityInput, dateInput, paceInput].forEach(input => input.addEventListener('input', () => draw()));
+  messageInput.addEventListener('input', () => draw());
+  messageInput.addEventListener('focus', () => draw());
+  messageInput.addEventListener('blur', () => draw());
   document.fonts.ready.then(() => { if (!modal.hidden) draw(); });
   photoTarget.addEventListener('click', () => photoInput.click());
+  cropButton.addEventListener('click', () => { cropPanel.hidden = false; cropZoom.focus(); });
+  $('#cropDone').addEventListener('click', () => { cropPanel.hidden = true; cropButton.focus(); });
+  [cropX, cropY, cropZoom].forEach(input => input.addEventListener('input', () => draw()));
   photoInput.addEventListener('change', () => {
     const version = ++photoVersion, file = photoInput.files[0];
-    photo = null; photoTargetLabel.textContent = 'Pridať fotku'; draw();
+    photo = null; resetCrop(); photoTargetLabel.textContent = 'Pridať fotku'; draw();
     if (!file) return;
     const image = new Image(), url = URL.createObjectURL(file);
     status.textContent = 'Načítavam fotku…';
     image.onload = () => {
       URL.revokeObjectURL(url);
       if (version !== photoVersion) return;
-      photo = image; photoTargetLabel.textContent = 'Zmeniť fotku'; status.textContent = ''; draw();
+      photo = image; cropButton.hidden = false; photoTargetLabel.textContent = 'Zmeniť fotku'; status.textContent = ''; draw();
     };
     image.onerror = () => {
       URL.revokeObjectURL(url);
@@ -187,7 +270,7 @@ window.setupPostcards = function ({ RACES, N }) {
     try {
       await document.fonts.ready;
       if (openId !== stop || photoVersion !== version) return;
-      draw();
+      draw(true);
       const blob = await canvasBlob();
       await check(await fetch(`/api/postcards?stop=${stop}`, {
         method: 'POST', headers: { 'Content-Type': 'image/png' }, body: blob

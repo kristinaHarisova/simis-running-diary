@@ -19,7 +19,7 @@
 body{background-color:var(--bg);background-image:linear-gradient(rgba(29,45,122,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(29,45,122,.07) 1px,transparent 1px);background-size:24px 24px;color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.5;
   padding-block:0;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 .col{position:relative;z-index:1;max-width:600px;margin-inline:auto}
-.hero{padding-block:48px 8px}
+.hero{padding-block:88px 8px}
 .eyebrow{margin:0 0 18px;font-weight:800;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-soft)}
 h1{margin:0;font-family:var(--hand);font-weight:700;font-size:clamp(54px,14vw,104px);line-height:1.15;text-wrap:balance}
 .lede{margin:16px 0 0;max-width:52ch;font-size:17px;color:var(--ink-soft)}
@@ -104,25 +104,28 @@ h1{margin:0;font-family:var(--hand);font-weight:700;font-size:clamp(54px,14vw,10
 .btn{font:800 15px var(--body);color:var(--ink);background:#fff;border:3px solid var(--ink);border-radius:999px;padding:9px 20px;cursor:pointer}
 .btn.fill{background:var(--ink);color:#fff}
 .postcard{display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;gap:10px;margin:0}
-.postcard-preview{position:relative;container-type:inline-size;width:min(100%,360px);overflow:hidden;border:3px solid var(--ink);border-radius:18px;background:var(--wash);box-shadow:6px 6px 0 var(--line-soft)}
+.postcard-preview{position:relative;container-type:inline-size;width:min(100%,360px);overflow:hidden;border-radius:12px;background:#101725;box-shadow:0 12px 40px rgba(16,23,37,.25)}
 #storyCanvas{display:block;width:100%;height:auto}
 .postcard .editor{width:100%;align-items:center;margin:0}
-.card-edit{position:absolute;z-index:1;margin:0;min-height:0;padding:0;border:1px solid transparent;border-radius:0;background:#fffaf1;color:#242c37;text-transform:none;letter-spacing:normal;outline:none}
-.card-edit:hover{border-color:rgba(36,44,55,.35)}
-.card-edit:focus{border:1px dashed currentColor;outline:none}
-.card-city{left:9.7%;top:6.25%;width:77%;height:4.7%;background:var(--card-accent);color:#fff;font:800 6cqi/1 var(--body)}
-.card-date{left:9.7%;top:85.7%;width:52%;height:2.7%;font:700 3cqi/1 var(--body)}
-.card-line{left:9.7%;width:54%;height:3.65%;font:600 4.45cqi/1 var(--hand)}
-.card-line:nth-of-type(3){top:63.8%}
-.card-line:nth-of-type(4){top:68.1%}
-.card-line:nth-of-type(5){top:72.4%}
-.card-line:nth-of-type(6){top:76.7%}
-.photo-target{position:absolute;z-index:2;left:6.5%;top:14.84%;width:87%;height:39.06%;display:grid;place-items:center;padding:8px;border:2px dashed transparent;border-radius:4px;background:transparent;color:#fff;font:800 4cqi var(--body);cursor:pointer}
-.photo-target span{padding:6px 12px;border-radius:999px;background:rgba(29,45,122,.8);opacity:0;transition:opacity .15s}
-.photo-target:hover,.photo-target:focus-visible{border-color:#fff;background:rgba(29,45,122,.16)}
+.card-edit{position:absolute;z-index:1;margin:0;min-height:0;padding:0;border:1px solid transparent;border-radius:0;background:transparent;color:transparent;caret-color:#fff;text-transform:none;letter-spacing:normal;outline:none}
+.card-edit:hover{border-color:rgba(255,255,255,.5)}
+.card-edit:focus{border:1px dashed #fff;outline:none}
+.card-city{left:7.4%;top:8%;width:85%;height:8%;font:800 13.89cqi/1 var(--body)}
+.card-date{left:7.8%;top:17.3%;width:60%;height:2.5%;font:800 2.7cqi/1 var(--body)}
+.card-pace{left:53.7%;top:70.5%;width:37%;height:4%;font:800 6.11cqi/1 var(--body)}
+.card-message{left:7.8%;top:78.1%;width:56%;height:8.4%;resize:none;overflow:hidden;font:600 var(--message-font-size,3.15cqi)/var(--message-line-height,3.7cqi) var(--hand)}
+.card-message:focus{color:#fff}
+.card-message::placeholder{color:rgba(255,255,255,.65);opacity:1}
+.photo-target{position:absolute;z-index:2;left:6.9%;top:23.7%;width:86.1%;height:40.1%;display:grid;place-items:center;padding:8px;border:2px dashed transparent;border-radius:4px;background:transparent;color:#fff;font:800 4cqi var(--body);cursor:pointer;transform:rotate(-2.01deg)}
+.photo-target span{padding:6px 12px;border-radius:999px;background:rgba(16,23,37,.8);opacity:0;transition:opacity .15s}
+.photo-target:hover,.photo-target:focus-visible{border-color:#fff;background:rgba(16,23,37,.12)}
 .photo-target:hover span,.photo-target:focus-visible span{opacity:1}
+.crop-panel{position:absolute;z-index:3;inset:auto 0 0;padding:12px 16px;background:rgba(16,23,37,.96);color:#fff}
+.crop-panel label{display:grid;grid-template-columns:90px 1fr;align-items:center;gap:8px;color:#fff;font-size:12px;letter-spacing:0;text-transform:none}
+.crop-panel input[type=range]{padding:0;border:0;min-width:0;accent-color:#fff}
+.crop-panel .btn{display:block;margin:8px auto 0;padding:4px 16px;font-size:13px}
 .postcard-toolbar{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px}
-.logout{margin-top:18px}
+.logout{position:absolute;z-index:2;top:max(16px,env(safe-area-inset-top,0px));right:max(16px,env(safe-area-inset-right,0px))}
 form{display:flex;flex-direction:column;gap:14px;margin-top:4px}
 label{display:flex;flex-direction:column;gap:6px;font-weight:800;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft)}
 input,textarea,select{font:600 16px var(--body);color:var(--ink);background:#fff;border:3px solid var(--ink);border-radius:14px;padding:10px 12px;width:100%;min-width:0}
@@ -135,11 +138,11 @@ input[type=file]{border-style:dashed;padding:12px}
 </style>
 
 <div class="drift" aria-hidden="true"><span>♡</span><span>·</span><span>✳</span><span>~</span><span>·</span><span>♡</span><span>✳</span><span>·</span><span>~</span><span>♡</span><span>·</span><span>✳</span></div>
+<button class="btn logout" id="logoutBtn" type="button">Zamknúť denník ♡</button>
 <header class="hero col">
   <p class="eyebrow">Rok 2027 · 14 maratónov</p>
   <h1>Šimi's Running Diary</h1>
   <p class="lede">Tak si to idem ešte trochu upratať a rok 2027… hmm, no však ako sa hovorí, svoje plány nikomu neprezrádzajte, lebo potom budete sklamaní, alebo ešte horšie, budete ich musieť vysvetľovať<br><br>Tak tu sú moje plány:</p>
-  <button class="btn logout" id="logoutBtn" type="button">Zamknúť denník ♡</button>
 </header>
 
 <main class="col">
@@ -184,14 +187,19 @@ input[type=file]{border-style:dashed;padding:12px}
           <canvas id="storyCanvas" width="1080" height="1920" role="img" aria-label="Náhľad pohľadnice na Instagram príbeh"></canvas>
           <input id="cardCity" class="card-edit card-city" aria-label="Upraviť mesto na pohľadnici" maxlength="40">
           <input id="cardDate" class="card-edit card-date" aria-label="Upraviť dátum na pohľadnici" maxlength="32">
-          <input class="card-edit card-line" aria-label="Text pohľadnice, riadok 1" maxlength="45">
-          <input class="card-edit card-line" aria-label="Text pohľadnice, riadok 2" maxlength="45">
-          <input class="card-edit card-line" aria-label="Text pohľadnice, riadok 3" maxlength="45">
-          <input class="card-edit card-line" aria-label="Text pohľadnice, riadok 4" maxlength="45">
+          <input id="cardPace" class="card-edit card-pace" aria-label="Tempo na kilometer" maxlength="12">
+          <textarea id="cardMessage" class="card-edit card-message" aria-label="Text pohľadnice" placeholder="Napíš svoj odkaz..." maxlength="180" rows="4"></textarea>
           <button class="photo-target" id="photoTarget" type="button" aria-label="Pridať alebo zmeniť fotku"><span id="photoTargetLabel">Pridať fotku</span></button>
           <input id="cardPhoto" type="file" accept="image/*" hidden>
+          <div class="crop-panel" id="cropPanel" role="group" aria-label="Upraviť výrez fotky" hidden>
+            <label>Priblíženie <input id="cropZoom" type="range" min="1" max="3" step="0.01" value="1"></label>
+            <label>Do strán <input id="cropX" type="range" min="0" max="100" step="1" value="50"></label>
+            <label>Hore a dole <input id="cropY" type="range" min="0" max="100" step="1" value="50"></label>
+            <button class="btn" id="cropDone" type="button">Hotovo</button>
+          </div>
         </div>
         <div class="postcard-toolbar" aria-label="Nástroje pohľadnice">
+          <button class="btn" type="button" id="cropButton" hidden>Upraviť výrez</button>
           <button class="btn fill" type="submit" id="saveCardBtn">Uložiť pohľadnicu</button>
         </div>
         <p class="status" id="cardStatus" aria-live="polite"></p>
