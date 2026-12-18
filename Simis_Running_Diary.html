@@ -125,14 +125,14 @@ h1{margin:0;font-family:var(--hand);font-weight:700;font-size:clamp(54px,14vw,10
 .card-message:focus{color:#fff}
 .card-message::placeholder{color:rgba(255,255,255,.65);opacity:1}
 .photo-target{position:absolute;z-index:2;left:6.9%;top:23.7%;width:86.1%;height:40.1%;display:grid;place-items:center;padding:8px;border:2px dashed transparent;border-radius:4px;background:transparent;color:#fff;font:800 4cqi var(--body);cursor:pointer;transform:rotate(-2.01deg)}
+.photo-target[data-has-photo]{touch-action:none;cursor:grab}
+.photo-target[data-has-photo]:active{cursor:grabbing}
 .photo-target span{padding:6px 12px;border-radius:999px;background:rgba(16,23,37,.8);opacity:0;transition:opacity .15s}
 .photo-target:hover,.photo-target:focus-visible{border-color:#fff;background:rgba(16,23,37,.12)}
-.photo-target:hover span,.photo-target:focus-visible span{opacity:1}
-.crop-panel{position:absolute;z-index:3;inset:auto 0 0;padding:12px 16px;background:rgba(16,23,37,.96);color:#fff}
-.crop-panel label{display:grid;grid-template-columns:90px 1fr;align-items:center;gap:8px;color:#fff;font-size:12px;letter-spacing:0;text-transform:none}
-.crop-panel input[type=range]{padding:0;border:0;min-width:0;accent-color:#fff}
-.crop-panel .btn{display:block;margin:8px auto 0;padding:4px 16px;font-size:13px}
+.photo-target:not([data-has-photo]):hover span,.photo-target:focus-visible span{opacity:1}
 .postcard-toolbar{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px}
+.postcard-toolbar .icon-btn{width:48px;height:48px;padding:0;display:grid;place-items:center;border-radius:50%}
+.postcard-toolbar .icon-btn:disabled{opacity:.45;cursor:not-allowed}
 #modal .sheet{overflow-y:auto;scrollbar-width:none;padding:8px 4px}
 #modal .sheet::-webkit-scrollbar{display:none}
 #modal .x{top:0;right:0}
@@ -241,17 +241,10 @@ input[type=file]{border-style:dashed;padding:12px}
           <textarea id="cardMessage" class="card-edit card-message" aria-label="Text pohľadnice" placeholder="Napíš svoj odkaz..." maxlength="180" rows="4"></textarea>
           <button class="photo-target" id="photoTarget" type="button" aria-label="Pridať alebo zmeniť fotku"><span id="photoTargetLabel">Pridať fotku</span></button>
           <input id="cardPhoto" type="file" accept="image/*" hidden>
-          <div class="crop-panel" id="cropPanel" role="group" aria-label="Upraviť výrez fotky" hidden>
-            <label>Priblíženie <input id="cropZoom" type="range" min="1" max="3" step="0.01" value="1"></label>
-            <label>Do strán <input id="cropX" type="range" min="0" max="100" step="1" value="50"></label>
-            <label>Hore a dole <input id="cropY" type="range" min="0" max="100" step="1" value="50"></label>
-            <button class="btn" id="cropDone" type="button">Hotovo</button>
-          </div>
         </div>
         <div class="postcard-toolbar" aria-label="Nástroje pohľadnice">
-          <button class="btn" type="button" id="cropButton" hidden>Upraviť výrez</button>
-          <button class="btn fill" type="submit" id="saveCardBtn">Uložiť pohľadnicu</button>
-          <button class="btn" type="button" id="shareCard" hidden>Uložiť do Fotiek alebo zdieľať</button>
+          <button class="btn fill icon-btn" type="button" id="shareCard" aria-label="Uložiť do Fotiek alebo zdieľať" title="Uložiť do Fotiek alebo zdieľať" disabled><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V3m-5 5 5-5 5 5M5 13v7h14v-7"/></svg></button>
+          <button class="btn icon-btn" type="submit" id="saveCardBtn" aria-label="Stiahnuť pohľadnicu" title="Stiahnuť pohľadnicu"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3"/></svg></button>
         </div>
         <p class="status" id="cardStatus" aria-live="polite"></p>
         <a id="downloadCard" hidden>Stiahnuť pohľadnicu znova</a>

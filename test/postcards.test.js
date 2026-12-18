@@ -40,7 +40,11 @@ function postcardEditor(options = {}) {
     };
   }
   element('storyCanvas').getContext = () => context;
-  element('storyCanvas').toBlob = callback => callback({ type: 'image/png' });
+  element('storyCanvas').toBlob = options.toBlob || (callback => callback({ type: 'image/png' }));
+  element('photoTarget').offsetWidth = 930;
+  element('photoTarget').offsetHeight = 770;
+  element('photoTarget').getBoundingClientRect = () => ({ left: 0, top: 0, width: 930, height: 770 });
+  element('photoTarget').setPointerCapture = () => {};
   element('postcardForm').reset = () => {};
   element('modal').hidden = true;
   element('finishModal').hidden = true;
@@ -76,7 +80,7 @@ function postcardEditor(options = {}) {
     Path2D: class { constructor(data) { this.data = data; } },
     addEventListener() {},
     fetch: options.fetch || (async () => ({ ok: true, json: async () => [] })),
-    alert: options.alert, setTimeout
+    alert: options.alert, setTimeout, clearTimeout
   });
   window.setupPostcards({
     RACES: options.races || [
@@ -93,7 +97,7 @@ function postcardEditor(options = {}) {
 
 test('restores the latest editable postcard and ignores stale responses', async () => {
   const pending = [];
-  const { element } = postcardEditor({
+  const { element, calls } = postcardEditor({
     races: [{ id: '0', city: 'Luxor' }, { id: '1', city: 'Madeira' }],
     fetch: url => new Promise(resolve => pending.push({ url, resolve }))
   });
@@ -110,9 +114,10 @@ test('restores the latest editable postcard and ignores stale responses', async 
   assert.equal(element('cardDate').value, 'dnes');
   assert.equal(element('cardPace').value, '5:00');
   assert.equal(element('cardMessage').value, 'Ahoj');
-  assert.equal(element('cropX').value, '10');
-  assert.equal(element('cropY').value, '90');
-  assert.equal(element('cropZoom').value, '2');
+  const [sx, sy, sw, sh] = calls.filter(call => call.type === 'image').at(-1).args;
+  assert.ok(Math.abs(sx - (1200 - sw) * .1) < 1e-8);
+  assert.ok(Math.abs(sy - (800 - sh) * .9) < 1e-8);
+  assert.equal(sh, 400);
   assert.equal(element('postcardEditor').hidden, false);
   pending[0].resolve({ ok: true, json: async () => [{ id: 'old' }] });
   await new Promise(resolve => setImmediate(resolve));
@@ -160,11 +165,11 @@ test('saves editable details and photo and downloads the finished PNG', async ()
   assert.equal(JSON.parse(upload.options.body.values.details).city, 'Luxor');
   assert.ok(calls.some(call => call.type === 'click' && call.id === 'downloadCard' && call.href === 'blob:card' && call.download === 'pohladnica.png'));
   assert.equal(element('downloadCard').hidden, false);
-  assert.equal(element('shareCard').hidden, true);
+  assert.equal(element('shareCard').disabled, true);
 });
 
-test('shares the saved PNG through the device share sheet', async () => {
-  const shared = [];
+test('shares the current PNG immediately and saves it without downloading first', async () => {
+  const shared = [], requests = [];
   class File {
     constructor(parts, name, options) { this.parts = parts; this.name = name; this.type = options.type; }
   }
@@ -173,19 +178,45 @@ test('shares the saved PNG through the device share sheet', async () => {
     navigator: {
       canShare: ({ files }) => files.length === 1 && files[0].type === 'image/png',
       share: data => { shared.push(data); return Promise.resolve(); }
+    },
+    fetch: async (url, options) => {
+      if (options?.method === 'POST') requests.push({ url, options });
+      return { ok: true, json: async () => [] };
     }
+  });
+  assert.equal(element('shareCard').disabled, true);
+  element('cardPhoto').files = [{ width: 1200, height: 800 }];
+  element('cardPhoto').handlers.change();
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.equal(element('shareCard').disabled, false);
+  const pending = element('shareCard').handlers.click();
+  assert.equal(shared.length, 1);
+  assert.equal(requests.length, 1);
+  assert.equal(shared[0].files[0].name, 'pohladnica.png');
+  assert.equal(shared[0].files[0].parts[0].type, 'image/png');
+  assert.equal(requests[0].options.body.values.png, shared[0].files[0]);
+  assert.equal(JSON.parse(requests[0].options.body.values.details).city, 'Luxor');
+  await pending;
+  assert.equal(element('downloadCard').hidden, true);
+  assert.match(element('cardStatus').textContent, /uložená v denníku/);
+  element('modal').handlers.click({ target: { closest: () => true } });
+  assert.equal(element('shareCard').disabled, true);
+});
+
+test('keeps sharing disabled if the postcard is closed while sharing', async () => {
+  let finishShare;
+  const { element } = postcardEditor({
+    fontsReady: Promise.resolve(), File: class {},
+    navigator: { canShare: () => true, share: () => new Promise(resolve => { finishShare = resolve; }) }
   });
   element('cardPhoto').files = [{ width: 1200, height: 800 }];
   element('cardPhoto').handlers.change();
-  await element('postcardForm').handlers.submit({ preventDefault() {} });
-  assert.equal(element('shareCard').hidden, false);
+  await new Promise(resolve => setTimeout(resolve, 200));
   const pending = element('shareCard').handlers.click();
-  assert.equal(shared.length, 1);
-  assert.equal(shared[0].files[0].name, 'pohladnica.png');
-  assert.equal(shared[0].files[0].parts[0].type, 'image/png');
-  await pending;
   element('modal').handlers.click({ target: { closest: () => true } });
-  assert.equal(element('shareCard').hidden, true);
+  finishShare();
+  await pending;
+  assert.equal(element('shareCard').disabled, true);
 });
 
 test('keeps the download fallback when file sharing is unsupported', async () => {
@@ -196,10 +227,12 @@ test('keeps the download fallback when file sharing is unsupported', async () =>
   });
   element('cardPhoto').files = [{ width: 1200, height: 800 }];
   element('cardPhoto').handlers.change();
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.equal(element('shareCard').disabled, true);
+  assert.match(element('cardStatus').textContent, /Zdieľanie tu nie je dostupné/);
   await element('postcardForm').handlers.submit({ preventDefault() {} });
-  assert.equal(element('shareCard').hidden, true);
+  assert.equal(element('shareCard').disabled, true);
   assert.equal(element('downloadCard').hidden, false);
-  assert.match(element('cardStatus').textContent, /zo súborov do Fotiek/);
 });
 
 test('reports share failures but not cancellation', async () => {
@@ -210,14 +243,57 @@ test('reports share failures but not cancellation', async () => {
   });
   element('cardPhoto').files = [{ width: 1200, height: 800 }];
   element('cardPhoto').handlers.change();
-  await element('postcardForm').handlers.submit({ preventDefault() {} });
-  const previousStatus = element('cardStatus').textContent;
+  await new Promise(resolve => setTimeout(resolve, 200));
   await element('shareCard').handlers.click();
-  assert.equal(element('cardStatus').textContent, previousStatus);
+  assert.match(element('cardStatus').textContent, /uložená v denníku/);
+  assert.doesNotMatch(element('cardStatus').textContent, /Zdieľanie sa nepodarilo/);
   failure = new Error('Share failed');
   await element('shareCard').handlers.click();
   assert.match(element('cardStatus').textContent, /Zdieľanie sa nepodarilo/);
-  assert.equal(element('downloadCard').hidden, false);
+  assert.equal(element('downloadCard').hidden, true);
+});
+
+test('discards stale share images after editing the postcard and its photo crop', async () => {
+  const blobs = [], shared = [], requests = [];
+  const { element } = postcardEditor({
+    fontsReady: Promise.resolve(), File: class { constructor(parts) { this.parts = parts; } },
+    toBlob: callback => blobs.push(callback),
+    navigator: { canShare: () => true, share: async data => shared.push(data) },
+    fetch: async (url, options) => {
+      if (options?.method === 'POST') requests.push(options);
+      return { ok: true, json: async () => [] };
+    }
+  });
+  element('cardPhoto').files = [{ width: 1200, height: 800 }];
+  element('cardPhoto').handlers.change();
+  await new Promise(resolve => setTimeout(resolve, 200));
+  element('cardMessage').value = 'Nový text';
+  element('cardMessage').handlers.input();
+  element('photoTarget').handlers.keydown({ key: '+', preventDefault() {} });
+  blobs[0]({ type: 'image/png', version: 'old' });
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.equal(element('shareCard').disabled, true);
+  blobs[1]({ type: 'image/png', version: 'new' });
+  await new Promise(resolve => setImmediate(resolve));
+  await element('shareCard').handlers.click();
+  assert.equal(shared[0].files[0].parts[0].version, 'new');
+  const details = JSON.parse(requests[0].body.values.details);
+  assert.equal(details.message, 'Nový text');
+  assert.equal(details.cropZoom, 1.1);
+});
+
+test('reports diary save errors even when sharing succeeds', async () => {
+  const { element } = postcardEditor({
+    fontsReady: Promise.resolve(), File: class {},
+    navigator: { canShare: () => true, share: async () => {} },
+    fetch: async (url, options) => options?.method === 'POST' ? { ok: false, status: 413 } : { ok: true, json: async () => [] }
+  });
+  element('cardPhoto').files = [{ width: 1200, height: 800 }];
+  element('cardPhoto').handlers.change();
+  await new Promise(resolve => setTimeout(resolve, 200));
+  await element('shareCard').handlers.click();
+  assert.match(element('cardStatus').textContent, /nepodarilo uložiť do denníka/);
+  assert.match(element('cardStatus').textContent, /príliš veľká/);
 });
 
 test('does not report success or download if saving fails', async () => {
@@ -334,30 +410,67 @@ test('centers landscape and portrait photos inside the tilted landscape polaroid
   }
 });
 
-test('zooms and positions the crop within the image and resets it for a new photo', () => {
-  const { element, calls } = postcardEditor();
+test('drags and zooms the photo, suppresses the drag click, and resets for a new photo', async () => {
+  const requests = [];
+  const { element, calls } = postcardEditor({
+    fontsReady: Promise.resolve(),
+    fetch: async (url, options) => { requests.push({ url, options }); return { ok: true, json: async () => [] }; }
+  });
+  const target = element('photoTarget');
+  const pointer = (id, x, y) => ({ pointerId: id, pointerType: 'mouse', button: 0, clientX: x, clientY: y });
+  target.handlers.click({ detail: 1 });
+  assert.equal(calls.filter(call => call.type === 'click' && call.id === 'cardPhoto').length, 1);
   element('cardPhoto').files = [{ width: 1200, height: 800 }];
   element('cardPhoto').handlers.change();
-  assert.equal(element('cropButton').hidden, false);
-  element('cropButton').handlers.click();
-  assert.equal(element('cropPanel').hidden, false);
-
-  element('cropZoom').value = '2';
-  element('cropX').value = '100';
-  element('cropY').value = '0';
-  calls.length = 0;
-  element('cropZoom').handlers.input();
-  const [sx, sy, sw, sh] = calls.find(call => call.type === 'image').args;
-  assert.equal(sx + sw, 1200);
-  assert.equal(sy, 0);
-  assert.ok(sw < 600);
-  assert.equal(sh, 400);
-
+  let prevented = false;
+  target.handlers.wheel({ clientX: 465, clientY: 355, deltaY: -10000, preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  target.handlers.pointerdown(pointer(1, 465, 355));
+  target.handlers.pointermove(pointer(1, 5000, -5000));
+  target.handlers.pointerup(pointer(1, 5000, -5000));
+  target.handlers.click({ detail: 1 });
+  assert.equal(calls.filter(call => call.type === 'click' && call.id === 'cardPhoto').length, 1);
+  const [sx, sy, sw, sh] = calls.filter(call => call.type === 'image').at(-1).args;
+  assert.equal(sx, 0);
+  assert.ok(Math.abs(sy + sh - 800) < 1e-8);
+  assert.ok(Math.abs(sh - 800 / 3) < 1e-8);
+  await element('postcardForm').handlers.submit({ preventDefault() {} });
+  const details = JSON.parse(requests.find(request => request.options?.method === 'POST').options.body.values.details);
+  assert.equal(details.cropZoom, 3);
+  assert.equal(details.cropX, 0);
+  assert.equal(details.cropY, 100);
   element('cardPhoto').handlers.change();
-  assert.equal(element('cropX').value, '50');
-  assert.equal(element('cropY').value, '50');
-  assert.equal(element('cropZoom').value, '1');
-  assert.equal(element('cropPanel').hidden, true);
+  const [resetX, resetY, resetWidth, resetHeight] = calls.filter(call => call.type === 'image').at(-1).args;
+  assert.ok(Math.abs(resetX * 2 + resetWidth - 1200) < 1e-8);
+  assert.ok(Math.abs(resetY * 2 + resetHeight - 800) < 1e-8);
+  target.handlers.click({ detail: 1 });
+  assert.equal(calls.filter(call => call.type === 'click' && call.id === 'cardPhoto').length, 2);
+});
+
+test('pinches and pans with touch and supports keyboard adjustment', () => {
+  const { element, calls } = postcardEditor();
+  const target = element('photoTarget');
+  const pointer = (id, x, y) => ({ pointerId: id, pointerType: 'touch', clientX: x, clientY: y });
+  element('cardPhoto').files = [{ width: 1200, height: 800 }];
+  element('cardPhoto').handlers.change();
+  target.handlers.pointerdown(pointer(1, 365, 355));
+  target.handlers.pointerdown(pointer(2, 565, 355));
+  target.handlers.pointermove(pointer(2, 765, 355));
+  let image = calls.filter(call => call.type === 'image').at(-1).args;
+  assert.ok(Math.abs(image[3] - 400) < 1e-8);
+  target.handlers.pointermove(pointer(2, 665, 355));
+  image = calls.filter(call => call.type === 'image').at(-1).args;
+  assert.ok(Math.abs(image[3] - 800 / 1.5) < 1e-8);
+  target.handlers.pointerup(pointer(2, 665, 355));
+  target.handlers.pointermove(pointer(1, 405, 355));
+  target.handlers.pointerup(pointer(1, 405, 355));
+  const dragged = calls.filter(call => call.type === 'image').at(-1).args;
+  assert.ok(dragged[0] < image[0]);
+  let prevented = false;
+  target.handlers.keydown({ key: '-', preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  image = calls.filter(call => call.type === 'image').at(-1).args;
+  assert.ok(image[3] > dragged[3]);
 });
 
 test('prefills the selected race date and allows editing it', () => {

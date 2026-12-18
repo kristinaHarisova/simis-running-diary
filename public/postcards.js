@@ -5,8 +5,6 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
   const cityInput = $('#cardCity'), dateInput = $('#cardDate');
   const paceInput = $('#cardPace'), messageInput = $('#cardMessage');
   const photoTarget = $('#photoTarget'), photoTargetLabel = $('#photoTargetLabel');
-  const cropPanel = $('#cropPanel'), cropButton = $('#cropButton');
-  const cropX = $('#cropX'), cropY = $('#cropY'), cropZoom = $('#cropZoom');
   const status = $('#cardStatus');
   const savedCardsStatus = $('#savedCardsStatus'), editor = $('#postcardEditor');
   const legacy = $('#legacyPostcard'), legacyImage = $('#legacyImage');
@@ -31,7 +29,9 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
   const finish = { zip: '', accent: '#405c89', light: '#c9d8e9', landmark: 'CIEĽOVÁ ROVINKA', art: 'M25 110 L25 20 L175 20 L175 110 M25 20 L175 20 M25 45 L175 45 M50 20 L50 45 M75 20 L75 45 M100 20 L100 45 M125 20 L125 45 M150 20 L150 45' };
   const addedPlace = { ...finish, landmark: 'BEŽECKÁ ZASTÁVKA' };
   let openId = null, opener = null, photo = null, photoSource = null, place = finish, photoVersion = 0, isAddedStop = false;
-  let galleryVersion = 0, modalVersion = 0, downloadURL = null, shareFile = null;
+  let galleryVersion = 0, modalVersion = 0, downloadURL = null, shareFile = null, shareVersion = 0, shareTimer;
+  let crop = { x: 50, y: 50, zoom: 1 }, moved = false;
+  const pointers = new Map(), pointerStarts = new Map();
 
   function landmark(x, y, width, color) {
     ctx.save();
@@ -96,10 +96,10 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
     ctx.fillRect(-465, -385, 930, 770);
     ctx.shadowColor = 'transparent';
     if (photo) {
-      const scale = Math.max(870 / photo.naturalWidth, 650 / photo.naturalHeight) * Number(cropZoom.value);
+      const scale = Math.max(870 / photo.naturalWidth, 650 / photo.naturalHeight) * crop.zoom;
       const width = 870 / scale, height = 650 / scale;
-      ctx.drawImage(photo, (photo.naturalWidth - width) * Number(cropX.value) / 100,
-        (photo.naturalHeight - height) * Number(cropY.value) / 100,
+      ctx.drawImage(photo, (photo.naturalWidth - width) * crop.x / 100,
+        (photo.naturalHeight - height) * crop.y / 100,
         width, height, -435, -355, 870, 650);
     } else {
       ctx.fillStyle = place.light;
@@ -231,9 +231,9 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
         photo = image; photoSource = source;
         cityInput.value = details.city; dateInput.value = details.date;
         paceInput.value = details.pace; messageInput.value = details.message;
-        cropX.value = String(details.cropX); cropY.value = String(details.cropY); cropZoom.value = String(details.cropZoom);
-        cropButton.hidden = false; photoTargetLabel.textContent = 'Zmeniť fotku';
-        savedCardsStatus.textContent = ''; editor.hidden = false; draw();
+        crop = { x: details.cropX, y: details.cropY, zoom: details.cropZoom };
+        photoTarget.setAttribute('data-has-photo', ''); photoTargetLabel.textContent = 'Zmeniť fotku';
+        savedCardsStatus.textContent = ''; editor.hidden = false; draw(); prepareShare();
       };
       image.onerror = () => {
         URL.revokeObjectURL(url);
@@ -251,24 +251,78 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
 
   function clearDownload() {
     if (downloadURL) URL.revokeObjectURL(downloadURL);
-    downloadURL = null; shareFile = null;
-    shareCard.hidden = true;
+    downloadURL = null;
     downloadCard.hidden = true;
     downloadCard.removeAttribute('href');
   }
 
-  shareCard.addEventListener('click', async () => {
-    const file = shareFile, opened = modalVersion;
-    if (!file) return;
+  function prepareShare() {
+    const version = ++shareVersion;
+    clearTimeout(shareTimer);
+    shareFile = null;
     shareCard.disabled = true;
-    try {
-      await navigator.share({ files: [file] });
-    } catch (error) {
-      if (error.name !== 'AbortError' && modalVersion === opened) {
-        status.textContent = 'Zdieľanie sa nepodarilo. Skús to znova alebo stiahni pohľadnicu cez odkaz nižšie.';
+    clearDownload();
+    if (!photo) return;
+    if (typeof File === 'undefined' || !navigator.share || !navigator.canShare) {
+      status.textContent = 'Zdieľanie tu nie je dostupné. Použi ikonu stiahnutia.';
+      return;
+    }
+    shareTimer = setTimeout(async () => {
+      try {
+        await document.fonts.ready;
+        if (version !== shareVersion) return;
+        draw(true);
+        const result = canvasBlob();
+        draw();
+        const blob = await result;
+        if (version !== shareVersion) return;
+        const file = new File([blob], 'pohladnica.png', { type: 'image/png' });
+        if (!navigator.canShare({ files: [file] })) {
+          status.textContent = 'Zdieľanie tu nie je dostupné. Použi ikonu stiahnutia.';
+          return;
+        }
+        shareFile = file;
+        shareCard.disabled = false;
+      } catch (error) {
+        if (version === shareVersion) status.textContent = 'Pohľadnicu sa nepodarilo pripraviť na zdieľanie. Použi ikonu stiahnutia.';
       }
-    } finally {
-      shareCard.disabled = false;
+    }, 150);
+  }
+
+  function postcardDetails() {
+    return { city: cityInput.value, date: dateInput.value, pace: paceInput.value, message: messageInput.value,
+      cropX: crop.x, cropY: crop.y, cropZoom: crop.zoom };
+  }
+
+  async function savePostcard(stop, source, blob, details) {
+    const data = new FormData();
+    data.append('details', JSON.stringify(details)); data.append('photo', source); data.append('png', blob);
+    await check(await fetch(`/api/editable-postcards?stop=${encodeURIComponent(RACES[stop].id ?? stop)}`, { method: 'POST', body: data }));
+  }
+
+  shareCard.addEventListener('click', async () => {
+    const file = shareFile, opened = modalVersion, stop = openId, source = photoSource, details = postcardDetails();
+    if (!file) return;
+    form.inert = true;
+    shareCard.disabled = true;
+    status.textContent = 'Ukladám pohľadnicu do denníka…';
+    let sharing;
+    try {
+      sharing = navigator.share({ files: [file] }).then(() => null, error => error);
+    } catch (error) {
+      sharing = Promise.resolve(error);
+    }
+    const saving = savePostcard(stop, source, file, details).then(() => null, error => error);
+    const [shareError, saveError] = await Promise.all([sharing, saving]);
+    const shareMessage = shareError && shareError.name !== 'AbortError'
+      ? 'Zdieľanie sa nepodarilo. Použi ikonu stiahnutia.' : '';
+    const saveMessage = saveError ? `Pohľadnicu sa nepodarilo uložiť do denníka: ${saveError.message}` : 'Pohľadnica je uložená v denníku ♡';
+    if (modalVersion === opened) {
+      status.textContent = [saveMessage, shareMessage].filter(Boolean).join(' ');
+      form.inert = false;
+      shareCard.disabled = !shareFile;
+    } else if (saveError || shareMessage) {
+      alert([saveError ? saveMessage : '', shareMessage].filter(Boolean).join(' '));
     }
   });
 
@@ -287,7 +341,7 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
     place = isAddedStop || (race.artCity && race.artCity !== race.city) ? addedPlace : places[race.art ?? id] || finish;
     photoTargetLabel.textContent = 'Pridať fotku';
     status.textContent = '';
-    clearDownload();
+    prepareShare();
     draw(); modal.hidden = false; document.body.style.overflow = 'hidden';
     loadSavedCards(id);
     modal.querySelector('.x').focus();
@@ -315,14 +369,52 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
   }
 
   function resetCrop() {
-    cropX.value = '50'; cropY.value = '50'; cropZoom.value = '1';
-    cropPanel.hidden = true; cropButton.hidden = true;
+    crop = { x: 50, y: 50, zoom: 1 };
+    pointers.clear(); pointerStarts.clear(); moved = false;
+    photoTarget.removeAttribute('data-has-photo');
+  }
+
+  function photoPoint(event) {
+    const rect = photoTarget.getBoundingClientRect();
+    const x = event.clientX - (rect.left + rect.width / 2);
+    const y = event.clientY - (rect.top + rect.height / 2);
+    const angle = .035, cos = Math.cos(angle), sin = Math.sin(angle);
+    return {
+      x: (x * cos - y * sin) * 930 / photoTarget.offsetWidth + 465 - 30,
+      y: (x * sin + y * cos) * 770 / photoTarget.offsetHeight + 385 - 30
+    };
+  }
+
+  function adjustCrop(from, to, factor) {
+    const base = Math.max(870 / photo.naturalWidth, 650 / photo.naturalHeight);
+    const oldWidth = 870 / (base * crop.zoom), oldHeight = 650 / (base * crop.zoom);
+    const left = (photo.naturalWidth - oldWidth) * crop.x / 100;
+    const top = (photo.naturalHeight - oldHeight) * crop.y / 100;
+    crop.zoom = Math.max(1, Math.min(3, crop.zoom * factor));
+    const width = 870 / (base * crop.zoom), height = 650 / (base * crop.zoom);
+    const position = (start, oldSize, newSize, oldPoint, newPoint, frameSize, imageSize) => {
+      const available = imageSize - newSize;
+      if (available < 1e-8) return 50;
+      return Math.max(0, Math.min(100, (start + oldPoint * oldSize / frameSize - newPoint * newSize / frameSize) / available * 100));
+    };
+    crop.x = position(left, oldWidth, width, from.x, to.x, 870, photo.naturalWidth);
+    crop.y = position(top, oldHeight, height, from.y, to.y, 650, photo.naturalHeight);
+    draw(); prepareShare();
+  }
+
+  function gesture() {
+    const points = [...pointers.values()];
+    if (points.length === 1) return { center: points[0], distance: 0 };
+    return {
+      center: { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 },
+      distance: Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y)
+    };
   }
 
   function close() {
     modal.hidden = true; document.body.style.overflow = '';
     openId = null; photo = null; photoSource = null; photoVersion++; galleryVersion++; modalVersion++;
-    clearDownload();
+    prepareShare();
     if (opener) opener.focus();
   }
 
@@ -348,25 +440,65 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
     if (event.key === 'Escape' && !modal.hidden) close();
     else if (event.key === 'Escape' && !$('#finishModal').hidden) closeFinish();
   });
-  [cityInput, dateInput, paceInput].forEach(input => input.addEventListener('input', () => draw()));
-  messageInput.addEventListener('input', () => draw());
+  [cityInput, dateInput, paceInput].forEach(input => input.addEventListener('input', () => { draw(); prepareShare(); }));
+  messageInput.addEventListener('input', () => { draw(); prepareShare(); });
   messageInput.addEventListener('focus', () => draw());
   messageInput.addEventListener('blur', () => draw());
-  document.fonts.ready.then(() => { if (!modal.hidden) draw(); });
-  photoTarget.addEventListener('click', () => photoInput.click());
-  cropButton.addEventListener('click', () => { cropPanel.hidden = false; cropZoom.focus(); });
-  $('#cropDone').addEventListener('click', () => { cropPanel.hidden = true; cropButton.focus(); });
-  [cropX, cropY, cropZoom].forEach(input => input.addEventListener('input', () => draw()));
+  document.fonts.ready.then(() => { if (!modal.hidden) { draw(); prepareShare(); } });
+  photoTarget.addEventListener('click', event => {
+    if (moved && event.detail !== 0) { moved = false; return; }
+    photoInput.click();
+  });
+  photoTarget.addEventListener('pointerdown', event => {
+    if (!photo || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    if (!pointers.size) moved = false;
+    pointers.set(event.pointerId, photoPoint(event));
+    pointerStarts.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.size > 1) moved = true;
+    photoTarget.setPointerCapture(event.pointerId);
+  });
+  photoTarget.addEventListener('pointermove', event => {
+    if (!pointers.has(event.pointerId)) return;
+    const before = gesture();
+    pointers.set(event.pointerId, photoPoint(event));
+    const after = gesture();
+    const start = pointerStarts.get(event.pointerId);
+    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4) moved = true;
+    adjustCrop(before.center, after.center, before.distance && after.distance ? after.distance / before.distance : 1);
+  });
+  const endPointer = event => { pointers.delete(event.pointerId); pointerStarts.delete(event.pointerId); };
+  photoTarget.addEventListener('pointerup', endPointer);
+  photoTarget.addEventListener('pointercancel', endPointer);
+  photoTarget.addEventListener('lostpointercapture', endPointer);
+  photoTarget.addEventListener('wheel', event => {
+    if (!photo) return;
+    event.preventDefault();
+    const point = photoPoint(event);
+    adjustCrop(point, point, Math.exp(-event.deltaY * .002));
+  }, { passive: false });
+  photoTarget.addEventListener('keydown', event => {
+    if (!photo) return;
+    const center = { x: 435, y: 325 };
+    const moves = { ArrowLeft: [-30, 0], ArrowRight: [30, 0], ArrowUp: [0, -30], ArrowDown: [0, 30] };
+    if (moves[event.key]) {
+      event.preventDefault();
+      const [x, y] = moves[event.key];
+      adjustCrop(center, { x: center.x + x, y: center.y + y }, 1);
+    } else if (['+', '=', '-', '_'].includes(event.key)) {
+      event.preventDefault();
+      adjustCrop(center, center, event.key === '+' || event.key === '=' ? 1.1 : 1 / 1.1);
+    }
+  });
   photoInput.addEventListener('change', () => {
     const version = ++photoVersion, file = photoInput.files[0];
-    photo = null; photoSource = null; resetCrop(); photoTargetLabel.textContent = 'Pridať fotku'; draw();
+    photo = null; photoSource = null; resetCrop(); photoTargetLabel.textContent = 'Pridať fotku'; draw(); prepareShare();
     if (!file) return;
     const image = new Image(), url = URL.createObjectURL(file);
     status.textContent = 'Načítavam fotku…';
     image.onload = () => {
       URL.revokeObjectURL(url);
       if (version !== photoVersion) return;
-      photo = image; photoSource = file; cropButton.hidden = false; photoTargetLabel.textContent = 'Zmeniť fotku'; status.textContent = ''; draw();
+      photo = image; photoSource = file; photoTarget.setAttribute('data-has-photo', ''); photoTargetLabel.textContent = 'Zmeniť fotku'; status.textContent = ''; draw(); prepareShare();
     };
     image.onerror = () => {
       URL.revokeObjectURL(url);
@@ -385,30 +517,18 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
       await document.fonts.ready;
       if (openId !== stop || photoVersion !== version) return;
       draw(true);
-      const details = { city: cityInput.value, date: dateInput.value, pace: paceInput.value, message: messageInput.value,
-        cropX: Number(cropX.value), cropY: Number(cropY.value), cropZoom: Number(cropZoom.value) };
+      const details = postcardDetails();
       const source = photoSource;
       const blob = await canvasBlob();
-      const data = new FormData();
-      data.append('details', JSON.stringify(details)); data.append('photo', source); data.append('png', blob);
-      await check(await fetch(`/api/editable-postcards?stop=${encodeURIComponent(RACES[stop].id ?? stop)}`, { method: 'POST', body: data }));
+      await savePostcard(stop, source, blob, details);
       if (modalVersion === opened) {
         clearDownload();
         downloadURL = URL.createObjectURL(blob);
         downloadCard.href = downloadURL;
         downloadCard.download = 'pohladnica.png';
         downloadCard.hidden = false;
-        if (typeof File !== 'undefined' && navigator.share && navigator.canShare) {
-          const file = new File([blob], 'pohladnica.png', { type: 'image/png' });
-          if (navigator.canShare({ files: [file] })) {
-            shareFile = file;
-            shareCard.hidden = false;
-          }
-        }
         downloadCard.click();
-        status.textContent = shareFile
-          ? 'Pohľadnica je uložená ♡ Pre uloženie do Fotiek alebo zdieľanie použi tlačidlo vyššie.'
-          : 'Pohľadnica je uložená ♡ Ak sa nestiahla, použi odkaz nižšie a ulož ju zo súborov do Fotiek.';
+        status.textContent = 'Pohľadnica je uložená v denníku ♡ Ak sa nestiahla, použi odkaz nižšie.';
       } else {
         const url = URL.createObjectURL(blob), link = document.createElement('a');
         link.href = url; link.download = 'pohladnica.png'; link.click();
