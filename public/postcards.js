@@ -1,4 +1,4 @@
-window.setupPostcards = function ({ RACES, N }) {
+window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
   const $ = selector => document.querySelector(selector);
   const canvas = $('#storyCanvas'), ctx = canvas.getContext('2d');
   const modal = $('#modal'), form = $('#postcardForm'), photoInput = $('#cardPhoto');
@@ -26,7 +26,8 @@ window.setupPostcards = function ({ RACES, N }) {
     { zip: '036 01', accent: '#786b9c', light: '#d9d2e8', landmark: 'MALÁ FATRA · MARTIN', art: 'M5 110 L40 58 L60 78 L100 18 L140 76 L160 50 L195 110 M75 55 L100 18 L125 55 L112 48 L100 55 L88 48 Z M40 110 L40 90 L70 90 L70 110 M35 90 L55 75 L75 90' }
   ];
   const finish = { zip: '', accent: '#405c89', light: '#c9d8e9', landmark: 'CIEĽOVÁ ROVINKA', art: 'M25 110 L25 20 L175 20 L175 110 M25 20 L175 20 M25 45 L175 45 M50 20 L50 45 M75 20 L75 45 M100 20 L100 45 M125 20 L125 45 M150 20 L150 45' };
-  let openId = null, opener = null, photo = null, place = finish, photoVersion = 0;
+  const addedPlace = { ...finish, landmark: 'BEŽECKÁ ZASTÁVKA' };
+  let openId = null, opener = null, photo = null, place = finish, photoVersion = 0, isAddedStop = false;
 
   function landmark(x, y, width, color) {
     ctx.save();
@@ -126,7 +127,7 @@ window.setupPostcards = function ({ RACES, N }) {
     ctx.fillText('TEMPO / KM', 580, 1320);
     ctx.fillStyle = '#fff';
     ctx.font = '800 66px Nunito, sans-serif';
-    ctx.fillText('42,195', 84, 1355);
+    ctx.fillText(isAddedStop ? '—' : '42,195', 84, 1355);
     ctx.font = '800 27px Nunito, sans-serif';
     ctx.fillText('KM', 355, 1390);
     ctx.font = '800 66px Nunito, sans-serif';
@@ -165,14 +166,14 @@ window.setupPostcards = function ({ RACES, N }) {
     landmark(10, 43, 170, 'rgba(255,255,255,.9)');
     ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
     ctx.font = '800 16px Nunito, sans-serif'; ctx.fillText(place.landmark, 100, 17, 170);
-    ctx.font = '800 18px Nunito, sans-serif'; ctx.fillText('42,195 KM', 95, 190);
+    ctx.font = '800 18px Nunito, sans-serif'; ctx.fillText(isAddedStop ? 'BEH' : '42,195 KM', 95, 190);
     ctx.restore();
     ctx.save();
     ctx.translate(795, 1650); ctx.rotate(-.18);
     ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.arc(0, 0, 55, 0, Math.PI * 2); ctx.stroke();
     ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
-    ctx.font = '800 17px Nunito, sans-serif'; ctx.fillText('MARATÓN', 0, -18);
+    ctx.font = '800 17px Nunito, sans-serif'; ctx.fillText(isAddedStop ? 'BEH' : 'MARATÓN', 0, -18);
     ctx.font = '700 23px Caveat, cursive'; ctx.fillText('2027', 0, 7);
     ctx.restore();
     if (place.zip) {
@@ -198,17 +199,42 @@ window.setupPostcards = function ({ RACES, N }) {
   }
 
   function openStop(id, element) {
+    if (id === N) { openFinish(element); return; }
+    if (editStop && editStop(id)) return;
     openId = id; opener = element; photo = null; photoVersion++;
     form.reset();
     resetCrop();
-    const race = id === N ? { city: 'Cieľová rovinka', when: '2027' } : RACES[id];
+    const race = RACES[id];
     cityInput.value = race.city;
     dateInput.value = race.when;
-    place = places[id] || finish;
+    isAddedStop = (typeof race.id === 'string' && !/^\d+$/.test(race.id)) ||
+      (typeof race.originalRace === 'string' && race.originalRace !== race.race);
+    place = isAddedStop || (race.artCity && race.artCity !== race.city) ? addedPlace : places[race.art ?? id] || finish;
     photoTargetLabel.textContent = 'Pridať fotku';
     status.textContent = '';
     draw(); modal.hidden = false; document.body.style.overflow = 'hidden';
     modal.querySelector('.x').focus();
+  }
+
+  async function openFinish(element) {
+    try {
+      const progress = await (await check(await fetch('/api/finish'))).json();
+      if (!progress.unlocked) {
+        alert(`Cieľová obálka sa otvorí po vyplnení všetkých pohľadníc. Hotovo: ${progress.completed} / ${progress.total}.`);
+        return;
+      }
+      opener = element;
+      const finishModal = $('#finishModal');
+      finishModal.hidden = false;
+      document.body.style.overflow = 'hidden';
+      finishModal.querySelector('[data-finish-close]').focus();
+    } catch (error) { alert(error.message); }
+  }
+
+  function closeFinish() {
+    $('#finishModal').hidden = true;
+    document.body.style.overflow = '';
+    if (opener) opener.focus();
   }
 
   function resetCrop() {
@@ -224,16 +250,26 @@ window.setupPostcards = function ({ RACES, N }) {
 
   $('#gStops').addEventListener('click', event => {
     const stop = event.target.closest('.stop');
-    if (stop) openStop(Number(stop.dataset.i), stop);
+    if (stop) { openStop(Number(stop.dataset.i), stop); return; }
+    const remove = event.target.closest('.stop-delete');
+    if (remove && deleteStop) deleteStop(Number(remove.dataset.i));
   });
   $('#gStops').addEventListener('keydown', event => {
     const stop = event.target.closest('.stop');
     if (stop && (event.key === 'Enter' || event.key === ' ')) {
-      event.preventDefault(); openStop(Number(stop.dataset.i), stop);
+      event.preventDefault(); openStop(Number(stop.dataset.i), stop); return;
+    }
+    const remove = event.target.closest('.stop-delete');
+    if (remove && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault(); if (deleteStop) deleteStop(Number(remove.dataset.i));
     }
   });
   modal.addEventListener('click', event => { if (event.target.closest('[data-close]')) close(); });
-  addEventListener('keydown', event => { if (event.key === 'Escape' && !modal.hidden) close(); });
+  $('#finishModal').addEventListener('click', event => { if (event.target.closest('[data-finish-close]')) closeFinish(); });
+  addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !modal.hidden) close();
+    else if (event.key === 'Escape' && !$('#finishModal').hidden) closeFinish();
+  });
   [cityInput, dateInput, paceInput].forEach(input => input.addEventListener('input', () => draw()));
   messageInput.addEventListener('input', () => draw());
   messageInput.addEventListener('focus', () => draw());
@@ -272,7 +308,7 @@ window.setupPostcards = function ({ RACES, N }) {
       if (openId !== stop || photoVersion !== version) return;
       draw(true);
       const blob = await canvasBlob();
-      await check(await fetch(`/api/postcards?stop=${stop}`, {
+      await check(await fetch(`/api/postcards?stop=${encodeURIComponent(RACES[stop].id ?? stop)}`, {
         method: 'POST', headers: { 'Content-Type': 'image/png' }, body: blob
       }));
       if (openId === stop) {

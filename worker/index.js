@@ -2,6 +2,8 @@ const encoder = new TextEncoder();
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
 const COOKIE = '__Host-diary';
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
+const uuidPattern = new RegExp(`^${UUID}$`);
 
 function response(body, status = 200, headers = {}) {
   return new Response(body, {
@@ -68,8 +70,34 @@ function sameOrigin(request) {
   return request.headers.get('Origin') === new URL(request.url).origin;
 }
 
-function validStop(value) {
-  return /^(?:[0-9]|1[0-4])$/.test(value || '');
+async function validStop(value, bucket) {
+  if (/^(?:[0-9]|1[0-4])$/.test(value || '')) return true;
+  return uuidPattern.test(value || '') && !!(await bucket.get(`stops/${value}.json`));
+}
+
+async function savedStops(bucket) {
+  const stops = [];
+  let cursor;
+  do {
+    const page = await bucket.list({ prefix: 'stops/', cursor });
+    for (const object of page.objects) {
+      const saved = await bucket.get(object.key);
+      if (saved) stops.push(JSON.parse(await saved.text()));
+    }
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  return stops;
+}
+
+function stopDetails(data, allowMissingDate) {
+  const city = typeof data?.city === 'string' ? data.city.trim() : '';
+  const race = typeof data?.race === 'string' ? data.race.trim() : '';
+  const iso = data?.iso;
+  if (!city || city.length > 40 || !race || race.length > 100 ||
+      typeof iso !== 'string' || (!iso && !allowMissingDate) ||
+      (iso && (!/^2027-\d{2}-\d{2}$/.test(iso) || Number.isNaN(Date.parse(iso)) ||
+        new Date(iso).toISOString().slice(0, 10) !== iso))) return null;
+  return { city, race, iso };
 }
 
 export default {
@@ -123,9 +151,58 @@ async function handle(request, env) {
   if (url.pathname === '/api/logout' && request.method === 'POST') {
     return response(null, 204, { 'Set-Cookie': `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0` });
   }
+  if (url.pathname === '/api/intro' && request.method === 'GET') {
+    const saved = await env.POSTCARDS.get('diary/intro.json');
+    return json(saved ? JSON.parse(await saved.text()) : { text: null });
+  }
+  if (url.pathname === '/api/intro' && request.method === 'PUT') {
+    const bytes = await readLimited(request, 32768);
+    if (!bytes) return json({ error: 'Request too large' }, 413);
+    let data;
+    try { data = JSON.parse(new TextDecoder().decode(bytes)); }
+    catch { return json({ error: 'Invalid request' }, 400); }
+    if (typeof data?.text !== 'string' || data.text.length > 4000) return json({ error: 'Invalid intro' }, 400);
+    await env.POSTCARDS.put('diary/intro.json', JSON.stringify({ text: data.text }), { httpMetadata: { contentType: 'application/json' } });
+    return json({ text: data.text });
+  }
+  if (url.pathname === '/api/stops' && request.method === 'GET') {
+    return json(await savedStops(env.POSTCARDS));
+  }
+  const stopEdit = new RegExp(`^/api/stops/([0-9]|1[0-3]|${UUID})$`).exec(url.pathname);
+  if (stopEdit && request.method === 'DELETE') {
+    const saved = await env.POSTCARDS.get(`stops/${stopEdit[1]}.json`);
+    if (!saved && uuidPattern.test(stopEdit[1])) return json({ error: 'Stop not found' }, 404);
+    const stop = saved ? JSON.parse(await saved.text()) : { id: stopEdit[1] };
+    await env.POSTCARDS.put(`stops/${stop.id}.json`, JSON.stringify({ ...stop, deleted: true }), { httpMetadata: { contentType: 'application/json' } });
+    return response(null, 204);
+  }
+  if ((url.pathname === '/api/stops' && request.method === 'POST') || (stopEdit && request.method === 'PUT')) {
+    if (stopEdit && uuidPattern.test(stopEdit[1]) && !await env.POSTCARDS.get(`stops/${stopEdit[1]}.json`)) {
+      return json({ error: 'Stop not found' }, 404);
+    }
+    const bytes = await readLimited(request, 2048);
+    if (!bytes) return json({ error: 'Request too large' }, 413);
+    let data;
+    try { data = JSON.parse(new TextDecoder().decode(bytes)); }
+    catch { return json({ error: 'Invalid request' }, 400); }
+    const details = stopDetails(data, !!stopEdit);
+    if (!details) return json({ error: 'Invalid stop' }, 400);
+    const stop = { id: stopEdit ? stopEdit[1] : crypto.randomUUID(), ...details };
+    await env.POSTCARDS.put(`stops/${stop.id}.json`, JSON.stringify(stop), { httpMetadata: { contentType: 'application/json' } });
+    return json(stop, stopEdit ? 200 : 201);
+  }
+  if (url.pathname === '/api/finish' && request.method === 'GET') {
+    const stops = await savedStops(env.POSTCARDS);
+    const deleted = new Set(stops.filter(stop => stop.deleted).map(stop => stop.id));
+    const ids = [...Array(14).keys()].map(String).filter(id => !deleted.has(id))
+      .concat(stops.filter(stop => uuidPattern.test(stop.id) && !stop.deleted).map(stop => stop.id));
+    const results = await Promise.all(ids.map(stop => env.POSTCARDS.list({ prefix: `postcards/${stop}/`, limit: 1 })));
+    const completed = results.filter(result => result.objects.length > 0).length;
+    return json({ completed, total: ids.length, unlocked: completed === ids.length });
+  }
   if (url.pathname === '/api/postcards' && request.method === 'GET') {
     const stop = url.searchParams.get('stop');
-    if (!validStop(stop)) return json({ error: 'Invalid stop' }, 400);
+    if (!await validStop(stop, env.POSTCARDS)) return json({ error: 'Invalid stop' }, 400);
     const cards = [];
     let cursor;
     do {
@@ -141,7 +218,7 @@ async function handle(request, env) {
   }
   if (url.pathname === '/api/postcards' && request.method === 'POST') {
     const stop = url.searchParams.get('stop');
-    if (!validStop(stop) || request.headers.get('Content-Type') !== 'image/png') return json({ error: 'Invalid postcard' }, 400);
+    if (!await validStop(stop, env.POSTCARDS) || request.headers.get('Content-Type') !== 'image/png') return json({ error: 'Invalid postcard' }, 400);
     const bytes = await readLimited(request, MAX_IMAGE_BYTES);
     if (!bytes) return json({ error: 'Postcard too large' }, 413);
     const signature = [137, 80, 78, 71, 13, 10, 26, 10];
@@ -154,7 +231,7 @@ async function handle(request, env) {
     await env.POSTCARDS.put(`postcards/${stop}/${id}.png`, bytes, { httpMetadata: { contentType: 'image/png' } });
     return json({ id }, 201);
   }
-  const image = /^\/api\/postcards\/([0-9]|1[0-4])\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/.exec(url.pathname);
+  const image = new RegExp(`^/api/postcards/([0-9]|1[0-4]|${UUID})/(${UUID})$`).exec(url.pathname);
   if (image && request.method === 'GET') {
     const object = await env.POSTCARDS.get(`postcards/${image[1]}/${image[2]}.png`);
     if (!object) return json({ error: 'Postcard not found' }, 404);

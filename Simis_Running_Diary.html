@@ -19,10 +19,12 @@
 body{background-color:var(--bg);background-image:linear-gradient(rgba(29,45,122,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(29,45,122,.07) 1px,transparent 1px);background-size:24px 24px;color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.5;
   padding-block:0;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 .col{position:relative;z-index:1;max-width:600px;margin-inline:auto}
-.hero{padding-block:88px 8px}
-.eyebrow{margin:0 0 18px;font-weight:800;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-soft)}
+.hero{padding-block:max(16px,env(safe-area-inset-top,0px)) 8px}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.eyebrow{margin:0;font-weight:800;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-soft)}
+.hero h1{margin-top:42px}
 h1{margin:0;font-family:var(--hand);font-weight:700;font-size:clamp(54px,14vw,104px);line-height:1.15;text-wrap:balance}
-.lede{margin:16px 0 0;max-width:52ch;font-size:17px;color:var(--ink-soft)}
+.lede{margin:16px 0 0;max-width:52ch;font-size:17px;color:var(--ink-soft);white-space:pre-line}
 .drift{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}
 .drift span{position:absolute;top:-8vh;left:var(--x);color:var(--ink-soft);font-family:var(--hand);font-size:var(--size);line-height:1;opacity:.28;animation:drift-down var(--duration) linear var(--delay) infinite}
 .drift span:nth-child(1){--x:5%;--size:20px;--duration:34s;--delay:-8s}
@@ -61,6 +63,11 @@ h1{margin:0;font-family:var(--hand);font-weight:700;font-size:clamp(54px,14vw,10
 .stop{cursor:pointer;outline:none}
 .stop .ring{fill:none;stroke:var(--ink);stroke-width:3;stroke-dasharray:2 9;stroke-linecap:round;opacity:0;transition:opacity .2s}
 .stop.next .ring{opacity:.5}
+.stop-delete{display:none;cursor:pointer}
+#route.editing .stop-delete{display:block}
+.stop-delete circle{fill:#fff;stroke:var(--ink);stroke-width:3}
+.stop-delete text{fill:var(--ink);font:800 22px var(--body);text-anchor:middle}
+.stop-delete:focus-visible circle{stroke-width:5}
 .stop:hover .ring,.stop:focus-visible .ring,.stop.here .ring{opacity:1}
 .wig{transform-box:fill-box;transform-origin:center}
 .stop:hover .wig,.stop.here .wig{animation:wig 1.5s ease-in-out infinite}
@@ -125,28 +132,59 @@ h1{margin:0;font-family:var(--hand);font-weight:700;font-size:clamp(54px,14vw,10
 .crop-panel input[type=range]{padding:0;border:0;min-width:0;accent-color:#fff}
 .crop-panel .btn{display:block;margin:8px auto 0;padding:4px 16px;font-size:13px}
 .postcard-toolbar{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px}
-.logout{position:absolute;z-index:2;top:max(16px,env(safe-area-inset-top,0px));right:max(16px,env(safe-area-inset-right,0px))}
+.top-actions{display:flex;flex-shrink:0;gap:8px}
+.top-actions .btn{padding:9px 12px}
 form{display:flex;flex-direction:column;gap:14px;margin-top:4px}
 label{display:flex;flex-direction:column;gap:6px;font-weight:800;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft)}
 input,textarea,select{font:600 16px var(--body);color:var(--ink);background:#fff;border:3px solid var(--ink);border-radius:14px;padding:10px 12px;width:100%;min-width:0}
 textarea{min-height:96px;resize:vertical}
+#introText{display:block;min-height:1.5em;padding:0;border:0;border-radius:0;background:transparent;font:400 17px/1.5 var(--body);color:var(--ink-soft);resize:none;overflow:hidden}
+#introText:focus-visible{outline:2px dashed var(--line-soft);outline-offset:4px}
 input[type=file]{border-style:dashed;padding:12px}
 .row{display:flex;gap:10px;flex-wrap:wrap}
 .status{margin:0;min-height:1.5em;font-weight:700;font-size:14px;color:var(--ink-soft)}
+#introForm{margin:24px 0}
+#introStatus:empty{display:none}
+.add-stop{margin:24px 0;padding:16px;border:3px solid var(--ink);border-radius:16px;background:#fff}
+.add-stop summary{cursor:pointer;font-weight:800}
+.finish-sheet{width:min(420px,calc(100vw - 40px));max-height:90dvh;overflow:auto;padding:28px;background:#fff;border:3px solid var(--ink);border-radius:20px}
 @media(max-width:520px){.postcard-preview{width:min(100%,320px)}}
+@media(max-width:420px){.topbar{gap:6px}.eyebrow{font-size:10px;letter-spacing:.08em}.top-actions .btn{font-size:12px;padding:8px 7px}}
 @media(prefers-reduced-motion:reduce){.drift{display:none}.moving,.stop:hover .wig,.stop.here .wig{animation:none}.pill .bar i{transition:none}}
 </style>
 
 <div class="drift" aria-hidden="true"><span>♡</span><span>·</span><span>✳</span><span>~</span><span>·</span><span>♡</span><span>✳</span><span>·</span><span>~</span><span>♡</span><span>·</span><span>✳</span></div>
-<button class="btn logout" id="logoutBtn" type="button">Zamknúť denník ♡</button>
 <header class="hero col">
-  <p class="eyebrow">Rok 2027 · 14 maratónov</p>
+  <div class="topbar">
+    <p class="eyebrow">Rok 2027 · bežecký denník</p>
+    <div class="top-actions">
+      <button class="btn" id="editModeBtn" type="button" aria-pressed="false" aria-controls="editStops introForm introText">✎ Edit</button>
+      <button class="btn" id="logoutBtn" type="button">Zamknúť denník ♡</button>
+    </div>
+  </div>
   <h1>Šimi's Running Diary</h1>
   <p class="lede">Tak si to idem ešte trochu upratať a rok 2027… hmm, no však ako sa hovorí, svoje plány nikomu neprezrádzajte, lebo potom budete sklamaní, alebo ešte horšie, budete ich musieť vysvetľovať<br><br>Tak tu sú moje plány:</p>
+  <textarea class="lede" id="introText" aria-label="Úvodný text" maxlength="4000" rows="1" disabled hidden></textarea>
+  <p class="status" id="introLoadStatus" role="alert" hidden></p>
+  <form id="introForm" hidden>
+    <button class="btn fill" id="saveIntroBtn" type="submit" disabled>Uložiť úvod</button>
+    <p class="status" id="introStatus" aria-live="polite">Načítavam úvod…</p>
+  </form>
 </header>
 
 <main class="col">
-<svg id="route" viewBox="0 0 400 4000" role="img" aria-label="Trasa štrnástich maratónov, po ktorej beží Simi">
+<section class="add-stop" id="editStops" aria-label="Upraviť zastávky" hidden>
+  <label>Zastávka <select id="stopSelect"><option value="">＋ Pridať zastávku</option></select></label>
+  <form id="addStopForm">
+    <label>Názov behu <input name="race" required maxlength="100"></label>
+    <label>Miesto <input name="city" required maxlength="40"></label>
+    <label>Dátum <input name="date" type="date" min="2027-01-01" max="2027-12-31"></label>
+    <button class="btn fill" type="submit" id="saveStopBtn">Pridať do cesty</button>
+    <p class="status" id="addStopStatus" aria-live="polite"></p>
+  </form>
+</section>
+<p class="status" id="routeStatus" role="status">Načítavam cestu…</p>
+<svg id="route" viewBox="0 0 400 4000" role="img" aria-label="Bežecká trasa, po ktorej beží Simi" hidden>
   <defs>
     <symbol id="env" viewBox="-36 -26 72 52">
       <rect class="s" x="-32" y="-22" width="64" height="44" rx="6"/>
@@ -208,9 +246,19 @@ input[type=file]{border-style:dashed;padding:12px}
   </section>
 </div>
 
+<div class="modal" id="finishModal" hidden>
+  <div class="backdrop" data-finish-close></div>
+  <section class="sheet finish-sheet" role="dialog" aria-modal="true" aria-labelledby="finishTitle">
+    <button class="x" type="button" data-finish-close aria-label="Zavrieť">×</button>
+    <p class="kicker">Cieľ · 2027</p>
+    <h2 id="finishTitle">Rok v behu ♡</h2>
+    <p>Tu bude ročné zhrnutie. Ešte ho spolu vymyslíme.</p>
+  </section>
+</div>
+
 <script src="/postcards.js"></script>
 <script>
-(function(){
+(async function(){
 'use strict';
 var $=function(s){return document.querySelector(s)};
 var esc=function(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})};
@@ -222,12 +270,115 @@ var RACES=[
   ['Banská Bystrica','5. júna 2027','Banskobystrický maratón','2027-06-05'],['Brno','20. júna 2027','Brno Sunrise Marathon','2027-06-20'],['Rajec','7. augusta 2027 (predbežne)','Rajecký maratón','2027-08-07'],
   ['Ostrava','5. septembra 2027','Ostrava City Marathon','2027-09-05'],['Košice','3. októbra 2027','Košice Peace Marathon','2027-10-03'],['Frankfurt','31. októbra 2027','Frankfurt Marathon','2027-10-31'],
   ['Atény','14. novembra 2027 (predbežne)','Athens Marathon','2027-11-14'],['Martin','termín bude doplnený','RUNTGTR – Martin','']
-].map(function(r,i){return {i:i,city:r[0],when:r[1],race:r[2],iso:r[3]}});
-var N=RACES.length, MARATHON=42.195;
+].map(function(r,i){return {id:String(i),art:i,artCity:r[0],originalRace:r[2],city:r[0],when:r[1],race:r[2],iso:r[3]}});
+
+var addForm=$('#addStopForm'), addStatus=$('#addStopStatus'), routeStatus=$('#routeStatus'), stopSelect=$('#stopSelect');
+var editButton=$('#editModeBtn'), editPanel=$('#editStops');
+var intro=$('.lede'), introForm=$('#introForm'), introText=$('#introText'), introStatus=$('#introStatus'), saveIntro=$('#saveIntroBtn');
+var introLoaded=false, savedIntro, draftKey='diaryIntroDraft', editKey='diaryEditMode';
+var defaultIntro=intro.innerText;
+introText.value=defaultIntro;
+function resizeIntro(){introText.style.height='auto';introText.style.height=introText.scrollHeight+'px';}
+function setEditMode(editing){
+  editPanel.hidden=!editing;introForm.hidden=!editing;intro.hidden=editing;introText.hidden=!editing;
+  $('#route').classList.toggle('editing',editing);
+  editButton.setAttribute('aria-pressed',String(editing));
+  editButton.textContent=editing?'Edit ×':'✎ Edit';
+  localStorage.setItem(editKey,String(editing));
+  if(editing) resizeIntro();
+  updateStopLabels();
+}
+setEditMode(localStorage.getItem(editKey)==='true');
+async function loadIntro(){
+  try{
+    var result=await fetch('/api/intro');
+    if(!result.ok) throw new Error('Úvod sa nepodarilo načítať. Obnov stránku a skús znova.');
+    var data=await result.json();
+    if(data.text!==null) intro.textContent=data.text;
+    savedIntro=data.text===null?defaultIntro:data.text;
+    var draft=sessionStorage.getItem(draftKey);
+    introText.value=draft===null?savedIntro:draft;
+    introLoaded=true;introText.disabled=false;
+    if(!introText.hidden) resizeIntro();
+    introStatus.textContent='';saveIntro.disabled=false;
+  }catch(error){$('#introLoadStatus').textContent=error.message;$('#introLoadStatus').hidden=false;introStatus.textContent=error.message;}
+}
+loadIntro();
+introText.addEventListener('input',function(){
+  if(introText.value===savedIntro) sessionStorage.removeItem(draftKey);
+  else sessionStorage.setItem(draftKey,introText.value);
+  introStatus.textContent='';resizeIntro();
+});
+async function saveIntroduction(){
+  if(!introLoaded) return true;
+  if(introText.value===savedIntro){sessionStorage.removeItem(draftKey);return true;}
+  var text=introText.value;saveIntro.disabled=true;introText.disabled=true;editButton.disabled=true;introStatus.textContent='Ukladám úvod…';
+  try{
+    var result=await fetch('/api/intro',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:text})});
+    if(!result.ok) throw new Error('Úvod sa nepodarilo uložiť. Skontroluj pripojenie a skús znova.');
+    intro.textContent=text;savedIntro=text;sessionStorage.removeItem(draftKey);introStatus.textContent='Úvod je uložený ♡';
+    return true;
+  }catch(error){introStatus.textContent=error.message;return false;}
+  finally{saveIntro.disabled=false;introText.disabled=false;editButton.disabled=false;}
+}
+introForm.addEventListener('submit',function(event){
+  event.preventDefault();saveIntroduction();
+});
+editButton.addEventListener('click',async function(){
+  if(!editPanel.hidden && !(await saveIntroduction())) return;
+  setEditMode(editPanel.hidden);
+});
+function updateStopLabels(){
+  document.querySelectorAll('#gStops .stop').forEach(function(stop){
+    var index=Number(stop.dataset.i), race=RACES[index];
+    if(!race) return;
+    stop.setAttribute('aria-label','Zastávka '+(index+1)+' z '+RACES.length+': '+race.city+', '+race.race+'. '+(editPanel.hidden?'Otvoriť obálku':'Upraviť zastávku'));
+  });
+}
+function selectStop(){
+  var race=RACES.find(function(r){return r.id===stopSelect.value});
+  addForm.elements.race.value=race?race.race:'';
+  addForm.elements.city.value=race?race.city:'';
+  addForm.elements.date.value=race?race.iso:'';
+  addForm.elements.date.required=!race;
+  $('#saveStopBtn').textContent=race?'Uložiť zmeny':'Pridať do cesty';
+  addStatus.textContent='';
+}
+stopSelect.addEventListener('change',selectStop);
+addForm.elements.date.required=true;
+addForm.addEventListener('submit',async function(event){
+  event.preventDefault();
+  var button=addForm.querySelector('button'), fields=new FormData(addForm);
+  button.disabled=true; addStatus.textContent='Pridávam zastávku…';
+  try{
+    var id=stopSelect.value;
+    var result=await fetch(id?'/api/stops/'+encodeURIComponent(id):'/api/stops',{method:id?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({race:fields.get('race'),city:fields.get('city'),iso:fields.get('date')})});
+    if(!result.ok) throw new Error('Zastávku sa nepodarilo uložiť. Skontroluj údaje a pripojenie.');
+    location.reload();
+  }catch(error){addStatus.textContent=error.message;button.disabled=false;}
+});
+try{
+  var response=await fetch('/api/stops');
+  if(!response.ok) throw new Error('Cestu sa nepodarilo načítať. Obnov stránku a skús znova.');
+  var saved=await response.json();
+  saved.forEach(function(r){
+    var existing=RACES.find(function(original){return original.id===r.id});
+    if(r.deleted){if(existing) RACES.splice(RACES.indexOf(existing),1);return;}
+    r.when=existing&&existing.iso===r.iso?existing.when:r.iso?new Intl.DateTimeFormat('sk-SK',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(r.iso+'T00:00:00Z')):'termín bude doplnený';
+    if(existing) Object.assign(existing,r); else RACES.push(r);
+  });
+  RACES.sort(function(a,b){return (a.iso||'9999').localeCompare(b.iso||'9999');});
+  RACES.forEach(function(r){
+    var option=document.createElement('option');option.value=r.id;option.textContent=r.city+' · '+r.race;stopSelect.appendChild(option);
+  });
+}catch(error){routeStatus.textContent=error.message;return;}
+routeStatus.textContent='';
+$('#route').removeAttribute('hidden');
+var N=RACES.length;
 
 var SY=270, FIRST=SY+240, GAP=200, XL=110, XR=290, XC=200;
 var LASTY=FIRST+(N-1)*GAP, FY=LASTY+300, EY=FY+100, H=EY+160;
-var nodes=RACES.map(function(r){r.x=r.i%2?XR:XL;r.y=FIRST+r.i*GAP;return r});
+var nodes=RACES.map(function(r,i){r.i=i;r.x=i%2?XR:XL;r.y=FIRST+i*GAP;return r});
 
 var svg=$('#route'); svg.setAttribute('viewBox','0 0 400 '+H);
 var d='M'+XC+' '+SY, px=XC, py=SY, m;
@@ -259,11 +410,13 @@ var rots=[-5,4,-3,6,-4,3];
 var sh='';
 nodes.forEach(function(n){
   var left=n.x===XL, ax=left?56:-56, an=left?'start':'end', rot=rots[n.i%6];
-  sh+='<g class="stop" data-i="'+n.i+'" tabindex="0" role="button" aria-label="Zastávka '+(n.i+1)+' z '+N+': '+n.city+'. Otvoriť obálku" transform="translate('+n.x+' '+n.y+')">'+
+  sh+='<g class="stop" data-i="'+n.i+'" tabindex="0" role="button" aria-label="Zastávka '+(n.i+1)+' z '+N+': '+esc(n.city)+', '+esc(n.race)+'. Otvoriť obálku" transform="translate('+n.x+' '+n.y+')"><title>'+esc(n.race)+'</title>'+
     '<circle class="ring" r="50"/><rect x="-46" y="-34" width="92" height="68" fill="transparent"/>'+
     '<g transform="rotate('+rot+')"><g class="wig"><use href="#env" x="-36" y="-26" width="72" height="52"/><g class="badge"></g></g></g>'+
-    '<text class="hand city" x="'+ax+'" y="2" text-anchor="'+an+'">'+n.city+'</text>'+
-    '<text class="sub" x="'+ax+'" y="24" text-anchor="'+an+'">'+(n.i+1)+'/'+N+' · '+n.when.toUpperCase()+'</text></g>';
+    '<text class="hand city" x="'+ax+'" y="2" text-anchor="'+an+'">'+esc(n.city)+'</text>'+
+    '<text class="sub" x="'+ax+'" y="24" text-anchor="'+an+'">'+(n.i+1)+'/'+N+' · '+esc(n.when.toUpperCase())+'</text>'+
+    '<text class="sub" x="'+ax+'" y="41" text-anchor="'+an+'" style="font-size:9px">'+esc(n.race.length>24?n.race.slice(0,23)+'…':n.race)+'</text></g>'+
+    '<g class="stop-delete" data-i="'+n.i+'" tabindex="0" role="button" aria-label="Odstrániť zastávku '+esc(n.city)+'" transform="translate('+(n.x+34)+' '+(n.y-30)+')"><circle r="15"/><text y="7">×</text></g>';
 });
 sh+='<g class="stop" data-i="'+N+'" tabindex="0" role="button" aria-label="Cieľ. Otvoriť obálku" transform="translate('+XC+' '+EY+')">'+
   '<circle class="ring" r="70"/><rect x="-62" y="-46" width="124" height="92" fill="transparent"/>'+
@@ -271,6 +424,7 @@ sh+='<g class="stop" data-i="'+N+'" tabindex="0" role="button" aria-label="Cieľ
   '<text class="hand" x="0" y="84" text-anchor="middle" style="font-size:44px">Cieľ</text>'+
   '<text class="sub" x="0" y="106" text-anchor="middle">'+N+'/'+N+' · 2027</text></g>';
 $('#gStops').innerHTML=sh;
+updateStopLabels();
 
 /* ---------- Simi movement ---------- */
 var S=[], SN=1600, Lt=trail.getTotalLength();
@@ -289,7 +443,7 @@ function place(){
 }
 function progress(){
   var passed=nodes.filter(function(n){return n.y<=cur+24}).length, done=cur>=EY-4, key=done?N+1:passed;
-  if(key!==lastKey){lastKey=key;pillTxt.textContent=done?'Cieľ':(passed?'Zastávka '+passed+' / '+N:'Štart');fill.style.width=(done?100:passed/N*100)+'%';}
+  if(key!==lastKey){lastKey=key;pillTxt.textContent=done?'Cieľ':(passed?'Zastávka '+passed+' / '+N:'Štart');fill.style.width=(done?100:N?passed/N*100:0)+'%';}
   var near=-1; nodes.forEach(function(n){if(Math.abs(n.y-cur)<70)near=n.i;}); if(done)near=N;
   if(near!==lastNear){var o=document.querySelector('.stop.here');if(o)o.classList.remove('here');if(stopEls[near])stopEls[near].classList.add('here');lastNear=near;}
 }
@@ -302,7 +456,25 @@ function kick(){var r=svg.getBoundingClientRect(),k=r.width/400;
 addEventListener('scroll',kick,{passive:true});addEventListener('resize',kick);
 place();progress();kick();
 
-window.setupPostcards({ RACES: RACES, N: N });
+window.setupPostcards({
+  RACES: RACES, N: N,
+  editStop: function(id){
+    if(editPanel.hidden) return false;
+    stopSelect.value=RACES[id].id;selectStop();
+    editPanel.scrollIntoView({block:'start'});addForm.elements.race.focus();
+    return true;
+  },
+  deleteStop: async function(id){
+    if(editPanel.hidden) return;
+    var race=RACES[id];
+    if(!confirm('Odstrániť zastávku '+race.city+'? Uložené pohľadnice zostanú archivované.')) return;
+    try{
+      var result=await fetch('/api/stops/'+encodeURIComponent(race.id),{method:'DELETE'});
+      if(!result.ok) throw new Error('Zastávku sa nepodarilo odstrániť. Skontroluj pripojenie a skús znova.');
+      location.reload();
+    }catch(error){alert(error.message);}
+  }
+});
 })();
 </script>
 

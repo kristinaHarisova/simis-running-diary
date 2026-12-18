@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
-function postcardEditor() {
+function postcardEditor(options = {}) {
   const calls = [];
   const context = {
     font: '',
@@ -36,6 +36,7 @@ function postcardEditor() {
   element('storyCanvas').getContext = () => context;
   element('postcardForm').reset = () => {};
   element('modal').hidden = true;
+  element('finishModal').hidden = true;
   const document = {
     activeElement: null,
     body: { style: {} },
@@ -55,18 +56,85 @@ function postcardEditor() {
   runInNewContext(readFileSync(new URL('../public/postcards.js', import.meta.url), 'utf8'), {
     window, document, Image, URL: blobURL,
     Path2D: class { constructor(data) { this.data = data; } },
-    addEventListener() {}
+    addEventListener() {},
+    fetch: options.fetch,
+    alert: options.alert
   });
   window.setupPostcards({
-    RACES: [
+    RACES: options.races || [
       { city: 'Luxor', when: '8. januára 2027' },
       { city: 'Madeira', when: '31. januára 2027' }
     ],
-    N: 14
+    N: 14,
+    editStop: options.editStop,
+    deleteStop: options.deleteStop
   });
   element('gStops').handlers.click({ target: { closest: () => ({ dataset: { i: '0' } }) } });
   return { element, calls };
 }
+
+test('edit mode selects or removes a stop instead of opening a postcard', () => {
+  let editing = false;
+  const edited = [], removed = [];
+  const { element } = postcardEditor({
+    editStop: id => { if (!editing) return false; edited.push(id); return true; },
+    deleteStop: id => removed.push(id)
+  });
+  element('modal').hidden = true;
+  editing = true;
+  const stop = { dataset: { i: '1' } };
+  element('gStops').handlers.click({ target: { closest: selector => selector === '.stop' ? stop : null } });
+  assert.equal(element('modal').hidden, true);
+  assert.deepEqual(edited, [1]);
+  const cross = { dataset: { i: '1' } };
+  let prevented = false;
+  element('gStops').handlers.keydown({
+    key: 'Enter', preventDefault() { prevented = true; },
+    target: { closest: selector => selector === '.stop-delete' ? cross : null }
+  });
+  assert.equal(prevented, true);
+  assert.deepEqual(removed, [1]);
+  editing = false;
+  element('gStops').handlers.click({ target: { closest: selector => selector === '.stop' ? stop : null } });
+  assert.equal(element('modal').hidden, false);
+});
+
+test('keeps the finish closed until the server confirms every postcard is saved', async () => {
+  let unlocked = false;
+  const messages = [];
+  const { element } = postcardEditor({
+    fetch: async () => ({ ok: true, json: async () => ({ unlocked, completed: 13, total: 14 }) }),
+    alert: message => messages.push(message)
+  });
+  element('modal').hidden = true;
+  const finish = { dataset: { i: '14' }, focus() {} };
+  element('gStops').handlers.click({ target: { closest: () => finish } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(element('finishModal').hidden, true);
+  assert.match(messages[0], /13 \/ 14/);
+  unlocked = true;
+  element('gStops').handlers.click({ target: { closest: () => finish } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(element('finishModal').hidden, false);
+  assert.equal(element('modal').hidden, true);
+});
+
+test('added runs do not claim the marathon distance', () => {
+  const { calls } = postcardEditor({ races: [{ id: '550e8400-e29b-41d4-a716-446655440000', city: 'Nitra', when: '1. júna 2027' }] });
+  assert.ok(calls.some(call => call.text === '—' && call.y === 1355));
+  assert.ok(calls.some(call => call.text === 'BEH'));
+  assert.ok(!calls.some(call => call.text === '42,195'));
+});
+
+test('edited original stops do not keep an unrelated city stamp or assumed race distance', () => {
+  const { calls } = postcardEditor({ races: [{
+    id: '0', art: 0, artCity: 'Luxor', originalRace: 'Luxor Marathon',
+    city: 'Nitra', race: 'Nočný beh', when: '1. júna 2027'
+  }] });
+  assert.ok(calls.some(call => call.text === 'BEŽECKÁ ZASTÁVKA'));
+  assert.ok(calls.some(call => call.text === '—' && call.y === 1355));
+  assert.ok(!calls.some(call => call.text === 'CHRÁM V LUXORE'));
+});
 
 test('draws the selected city stamp motif on the background even with a photo', () => {
   const { element, calls } = postcardEditor();

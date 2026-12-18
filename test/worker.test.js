@@ -13,7 +13,7 @@ function setup() {
       async put(key, value) { objects.set(key, { value, uploaded: new Date() }); },
       async get(key) {
         const object = objects.get(key);
-        return object ? { body: object.value } : null;
+        return object ? { body: object.value, text: async () => String(object.value) } : null;
       },
       async delete(key) { objects.delete(key); },
       async list({ prefix }) {
@@ -93,4 +93,76 @@ test('rejects invalid images, invalid stops, oversized uploads, and tampered ses
   assert.equal((await call('/api/postcards?stop=0', { method: 'POST', headers, body: new Uint8Array(24) })).status, 400);
   assert.equal((await call('/api/postcards?stop=0', { method: 'POST', headers, body: new Uint8Array(10 * 1024 * 1024 + 1) })).status, 413);
   assert.equal((await call('/api/postcards?stop=0', { headers: { Cookie: cookie + 'x' } })).status, 401);
+});
+
+test('creates and edits stops without changing postcard identities', async () => {
+  const { call } = setup();
+  const cookie = (await login(call)).headers.get('set-cookie').split(';')[0];
+  const headers = { Cookie: cookie, Origin: 'https://diary.example', 'Content-Type': 'application/json' };
+  const details = { city: 'Žilina', race: 'Večerný beh', iso: '2027-05-10' };
+  assert.equal((await call('/api/stops', { method: 'POST', headers, body: JSON.stringify({ ...details, iso: '2027-02-30' }) })).status, 400);
+  assert.equal((await call('/api/stops', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(details) })).status, 401);
+  const created = await call('/api/stops', { method: 'POST', headers, body: JSON.stringify(details) });
+  assert.equal(created.status, 201);
+  const stop = await created.json();
+  const imageHeaders = { ...headers, 'Content-Type': 'image/png' };
+  assert.equal((await call(`/api/postcards?stop=${stop.id}`, { method: 'POST', headers: imageHeaders, body: image() })).status, 201);
+  const changed = { ...details, city: 'Trenčín', iso: '2027-04-01' };
+  assert.equal((await call(`/api/stops/${stop.id}`, { method: 'PUT', headers, body: JSON.stringify(changed) })).status, 200);
+  assert.equal((await call('/api/stops/3', { method: 'PUT', headers, body: JSON.stringify({ ...details, iso: '' }) })).status, 200);
+  const stops = await (await call('/api/stops', { headers: { Cookie: cookie } })).json();
+  assert.deepEqual(stops.find(item => item.id === stop.id), { id: stop.id, ...changed });
+  assert.equal(stops.find(item => item.id === '3').iso, '');
+  assert.equal((await (await call(`/api/postcards?stop=${stop.id}`, { headers: { Cookie: cookie } })).json()).length, 1);
+  assert.equal((await call('/api/stops/15', { method: 'PUT', headers, body: JSON.stringify(details) })).status, 404);
+});
+
+test('finish unlocks only when all original and added stops have a postcard', async () => {
+  const { call } = setup();
+  const cookie = (await login(call)).headers.get('set-cookie').split(';')[0];
+  const headers = { Cookie: cookie, Origin: 'https://diary.example', 'Content-Type': 'image/png' };
+  const progress = async () => (await call('/api/finish', { headers: { Cookie: cookie } })).json();
+  assert.deepEqual(await progress(), { completed: 0, total: 14, unlocked: false });
+  for (let i = 0; i < 14; i++) {
+    assert.equal((await call(`/api/postcards?stop=${i}`, { method: 'POST', headers, body: image() })).status, 201);
+  }
+  assert.deepEqual(await progress(), { completed: 14, total: 14, unlocked: true });
+  const added = await (await call('/api/stops', { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ city: 'Nitra', race: 'Beh', iso: '2027-06-01' }) })).json();
+  assert.deepEqual(await progress(), { completed: 14, total: 15, unlocked: false });
+  const card = await (await call(`/api/postcards?stop=${added.id}`, { method: 'POST', headers, body: image() })).json();
+  assert.deepEqual(await progress(), { completed: 15, total: 15, unlocked: true });
+  await call(`/api/postcards/${added.id}/${card.id}`, { method: 'DELETE', headers });
+  assert.deepEqual(await progress(), { completed: 14, total: 15, unlocked: false });
+});
+
+test('stores the introduction privately and validates its length', async () => {
+  const { call } = setup();
+  assert.equal((await call('/api/intro')).status, 401);
+  const cookie = (await login(call)).headers.get('set-cookie').split(';')[0];
+  const headers = { Cookie: cookie, Origin: 'https://diary.example', 'Content-Type': 'application/json' };
+  assert.deepEqual(await (await call('/api/intro', { headers })).json(), { text: null });
+  const text = 'Nový úvod\n\n<text> ♡';
+  assert.equal((await call('/api/intro', { method: 'PUT', headers, body: JSON.stringify({ text }) })).status, 200);
+  assert.deepEqual(await (await call('/api/intro', { headers })).json(), { text });
+  assert.equal((await call('/api/intro', { method: 'PUT', headers, body: JSON.stringify({ text: 'a'.repeat(4001) }) })).status, 400);
+  assert.deepEqual(await (await call('/api/intro', { headers })).json(), { text });
+  assert.equal((await call('/api/intro', { method: 'PUT', headers: { Cookie: cookie }, body: '{}' })).status, 403);
+});
+
+test('removing original and added stops preserves postcards and excludes them from finish progress', async () => {
+  const { call } = setup();
+  const cookie = (await login(call)).headers.get('set-cookie').split(';')[0];
+  const headers = { Cookie: cookie, Origin: 'https://diary.example', 'Content-Type': 'image/png' };
+  const saved = await (await call('/api/postcards?stop=0', { method: 'POST', headers, body: image() })).json();
+  const added = await (await call('/api/stops', { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ city: 'Nitra', race: 'Beh', iso: '2027-06-01' }) })).json();
+  const addedCard = await (await call(`/api/postcards?stop=${added.id}`, { method: 'POST', headers, body: image() })).json();
+  for (const id of ['0', added.id]) {
+    assert.equal((await call(`/api/stops/${id}`, { method: 'DELETE', headers })).status, 204);
+  }
+  assert.deepEqual(await (await call('/api/finish', { headers })).json(), { completed: 0, total: 13, unlocked: false });
+  assert.deepEqual(new Uint8Array(await (await call(`/api/postcards/0/${saved.id}`, { headers })).arrayBuffer()), image());
+  assert.deepEqual(new Uint8Array(await (await call(`/api/postcards/${added.id}/${addedCard.id}`, { headers })).arrayBuffer()), image());
+  const stops = await (await call('/api/stops', { headers })).json();
+  assert.equal(stops.find(stop => stop.id === '0').deleted, true);
+  assert.equal(stops.find(stop => stop.id === added.id).deleted, true);
 });
