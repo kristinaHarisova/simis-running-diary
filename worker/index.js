@@ -259,7 +259,7 @@ async function handle(request, env) {
     } catch { return json({ error: 'Invalid postcard' }, 400); }
     const photo = form.get('photo'), png = form.get('png');
     if (!data || !(photo instanceof Blob) || !(png instanceof Blob) ||
-        !/^image\/(?:jpeg|png|webp|gif|avif|heic|heif)$/i.test(photo.type) || photo.size === 0) {
+        !/^(?:image\/(?:jpeg|png|webp|gif|avif|heic|heif)|video\/(?:mp4|quicktime|webm|ogg))$/i.test(photo.type) || photo.size === 0) {
       return json({ error: 'Invalid postcard' }, 400);
     }
     if (photo.size > MAX_IMAGE_BYTES || png.size > MAX_IMAGE_BYTES) return json({ error: 'Postcard too large' }, 413);

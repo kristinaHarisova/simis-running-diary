@@ -53,6 +53,7 @@ function postcardEditor(options = {}) {
     body: { style: {} },
     fonts: { ready: options.fontsReady || new Promise(() => {}) },
     createElement: tag => {
+      if (tag === 'video' && options.videoFactory) return options.videoFactory();
       const item = element(`${tag}-${Object.keys(elements).length}`);
       return item;
     },
@@ -79,6 +80,8 @@ function postcardEditor(options = {}) {
     },
     Path2D: class { constructor(data) { this.data = data; } },
     addEventListener() {},
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame() {},
     fetch: options.fetch || (async () => ({ ok: true, json: async () => [] })),
     alert: options.alert, setTimeout, clearTimeout
   });
@@ -94,6 +97,68 @@ function postcardEditor(options = {}) {
   element('gStops').handlers.click({ target: { closest: () => ({ dataset: { i: '0' }, focus() {} }) } });
   return { element, calls };
 }
+
+test('previews, crops, and releases a video source', async () => {
+  let video;
+  const { element, calls } = postcardEditor({
+    videoFactory: () => video = {
+      videoWidth: 1200, videoHeight: 800, duration: 5, paused: true,
+      set src(value) { this.onloadeddata?.(); },
+      play() { this.paused = false; return Promise.resolve(); },
+      pause() { this.paused = true; }
+    }
+  });
+  element('cardPhoto').files = [{ type: 'video/mp4', size: 100 }];
+  element('cardPhoto').handlers.change();
+  assert.equal(element('videoToggle').hidden, false);
+  assert.equal(element('photoTargetLabel').textContent, 'Zmeniť fotku alebo video');
+  element('videoToggle').handlers.click();
+  await Promise.resolve();
+  assert.equal(element('videoToggle')['aria-label'], 'Pozastaviť video');
+  const pauseIcon = element('videoToggleIcon').d;
+  element('videoToggle').handlers.click();
+  assert.equal(video.paused, true);
+  assert.equal(element('videoToggle')['aria-label'], 'Prehrať so zvukom');
+  assert.notEqual(element('videoToggleIcon').d, pauseIcon);
+  element('videoToggle').handlers.click();
+  await Promise.resolve();
+  element('photoTarget').handlers.keydown({ key: '+', preventDefault() {} });
+  const [, , , height] = calls.filter(call => call.type === 'image').at(-1).args;
+  assert.ok(height < 800);
+  element('modal').handlers.click({ target: { closest: () => true } });
+  assert.equal(video.paused, true);
+  assert.equal(element('videoToggle')['aria-label'], 'Prehrať so zvukom');
+  assert.ok(calls.some(call => call.type === 'revoke' && call.url === 'blob:photo'));
+});
+
+test('restores a saved video and reports when video export is unsupported', async () => {
+  const { element } = postcardEditor({
+    videoFactory: () => ({
+      videoWidth: 1200, videoHeight: 800, duration: 5,
+      set src(value) { this.onloadeddata?.(); },
+      play() { return Promise.resolve(); },
+      pause() {}
+    }),
+    fetch: async url => url.startsWith('/api/postcards?')
+      ? { ok: true, json: async () => [{ id: 'saved' }] }
+      : url.endsWith('/photo')
+        ? { ok: true, blob: async () => ({ type: 'video/webm' }) }
+        : { ok: true, json: async () => ({ city: 'Funchal', date: '', pace: '', message: '', cropX: 50, cropY: 50, cropZoom: 1 }) }
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(element('videoToggle').hidden, false);
+  assert.equal(element('cardCity').value, 'Funchal');
+  await element('postcardForm').handlers.submit({ preventDefault() {} });
+  assert.match(element('cardStatus').textContent, /prehliadač nevie vytvoriť video/);
+  assert.equal(element('downloadCard').hidden, true);
+});
+
+test('rejects an oversized source before attempting to decode it', () => {
+  const { element } = postcardEditor();
+  element('cardPhoto').files = [{ type: 'video/mp4', size: 10 * 1024 * 1024 + 1 }];
+  element('cardPhoto').handlers.change();
+  assert.match(element('cardStatus').textContent, /10 MB/);
+});
 
 test('restores the latest editable postcard and ignores stale responses', async () => {
   const pending = [];
@@ -371,10 +436,11 @@ test('edited original stops do not keep an unrelated city stamp or assumed race 
   assert.ok(!calls.some(call => call.text === 'CHRÁM V LUXORE'));
 });
 
-test('draws the selected city stamp motif on the background even with a photo', () => {
-  const { element, calls } = postcardEditor();
-  const motifs = [];
-  for (const id of ['0', '1']) {
+test('draws distinct destination colors and stamp motifs on the background even with a photo', () => {
+  const races = Array.from({ length: 14 }, (_, id) => ({ id: String(id), city: `City ${id}` }));
+  const { element, calls } = postcardEditor({ races });
+  const motifs = [], colors = [];
+  for (const { id } of races) {
     element('gStops').handlers.click({ target: { closest: () => ({ dataset: { i: id } }) } });
     element('cardPhoto').files = [{ width: 1200, height: 800 }];
     element('cardPhoto').handlers.change();
@@ -386,8 +452,17 @@ test('draws the selected city stamp motif on the background even with a photo', 
     assert.equal(background.path, stamp.path);
     assert.ok(calls.indexOf(background) < calls.findIndex(call => call.type === 'image'));
     motifs.push(background.path);
+    colors.push(calls.find(call => call.type === 'colorStop' && call.offset === 0).color);
   }
-  assert.notEqual(motifs[0], motifs[1]);
+  assert.equal(new Set(motifs).size, races.length);
+  assert.equal((motifs[0].match(/M\d+ \d+ L\d+ \d+ L\d+ \d+ Z/g) || []).length, 2);
+  const rgb = color => color.slice(1).match(/../g).map(channel => parseInt(channel, 16));
+  for (let i = 0; i < colors.length; i++) {
+    for (let j = i + 1; j < colors.length; j++) {
+      const difference = Math.hypot(...rgb(colors[i]).map((channel, k) => channel - rgb(colors[j])[k]));
+      assert.ok(difference >= 45, `Destination colors ${i} and ${j} are too similar`);
+    }
+  }
 });
 
 test('centers landscape and portrait photos inside the tilted landscape polaroid', () => {

@@ -132,6 +132,7 @@ h1{margin:0;font-family:var(--hand);font-weight:700;font-size:clamp(54px,14vw,10
 .photo-target:not([data-has-photo]):hover span,.photo-target:focus-visible span{opacity:1}
 .postcard-toolbar{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px}
 .postcard-toolbar .icon-btn{width:48px;height:48px;padding:0;display:grid;place-items:center;border-radius:50%}
+.postcard-toolbar .icon-btn[hidden]{display:none}
 .postcard-toolbar .icon-btn:disabled{opacity:.45;cursor:not-allowed}
 #modal .sheet{overflow-y:auto;scrollbar-width:none;padding:8px 4px}
 #modal .sheet::-webkit-scrollbar{display:none}
@@ -239,10 +240,11 @@ input[type=file]{border-style:dashed;padding:12px}
           <input id="cardDate" class="card-edit card-date" aria-label="Upraviť dátum na pohľadnici" maxlength="32">
           <input id="cardPace" class="card-edit card-pace" aria-label="Tempo na kilometer" maxlength="12">
           <textarea id="cardMessage" class="card-edit card-message" aria-label="Text pohľadnice" placeholder="Napíš svoj odkaz..." maxlength="180" rows="4"></textarea>
-          <button class="photo-target" id="photoTarget" type="button" aria-label="Pridať alebo zmeniť fotku"><span id="photoTargetLabel">Pridať fotku</span></button>
-          <input id="cardPhoto" type="file" accept="image/*" hidden>
+          <button class="photo-target" id="photoTarget" type="button" aria-label="Pridať alebo zmeniť fotku alebo video"><span id="photoTargetLabel">Pridať fotku alebo video</span></button>
+          <input id="cardPhoto" type="file" accept="image/*,video/mp4,video/quicktime,video/webm,video/ogg" hidden>
         </div>
         <div class="postcard-toolbar" aria-label="Nástroje pohľadnice">
+          <button class="btn icon-btn" type="button" id="videoToggle" aria-label="Prehrať so zvukom" title="Prehrať so zvukom" hidden><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path id="videoToggleIcon" d="M8 5v14l11-7z"/></svg></button>
           <button class="btn fill icon-btn" type="button" id="shareCard" aria-label="Uložiť do Fotiek alebo zdieľať" title="Uložiť do Fotiek alebo zdieľať" disabled><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V3m-5 5 5-5 5 5M5 13v7h14v-7"/></svg></button>
           <button class="btn icon-btn" type="submit" id="saveCardBtn" aria-label="Stiahnuť pohľadnicu" title="Stiahnuť pohľadnicu"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3"/></svg></button>
         </div>

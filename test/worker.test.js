@@ -109,6 +109,37 @@ test('stores editable postcard data and its source photo alongside the finished 
   assert.equal((await (await call('/api/postcards?stop=0', { headers })).json())[0].id, id);
 });
 
+test('stores and restores a video source with the editable postcard', async () => {
+  const { call } = setup();
+  const cookie = (await login(call)).headers.get('set-cookie').split(';')[0];
+  const headers = { Cookie: cookie, Origin: 'https://diary.example' };
+  const form = new FormData();
+  form.append('details', JSON.stringify({ city: 'Luxor', date: '', pace: '', message: '', cropX: 50, cropY: 50, cropZoom: 1 }));
+  form.append('photo', new Blob(['original video'], { type: 'video/mp4' }), 'video.mp4');
+  form.append('png', new Blob([image()], { type: 'image/png' }), 'postcard.png');
+  const saved = await call('/api/editable-postcards?stop=0', { method: 'POST', headers, body: form });
+  assert.equal(saved.status, 201);
+  const { id } = await saved.json();
+  const video = await call(`/api/editable-postcards/0/${id}/photo`, { headers });
+  assert.equal(video.headers.get('content-type'), 'video/mp4');
+  assert.equal(await video.text(), 'original video');
+  assert.equal((await call(`/api/editable-postcards/0/${id}/photo`)).status, 401);
+});
+
+test('rejects unsupported and oversized video sources', async () => {
+  const { call } = setup();
+  const cookie = (await login(call)).headers.get('set-cookie').split(';')[0];
+  const headers = { Cookie: cookie, Origin: 'https://diary.example' };
+  const form = new FormData();
+  form.append('details', JSON.stringify({ city: 'Luxor', date: '', pace: '', message: '', cropX: 50, cropY: 50, cropZoom: 1 }));
+  form.append('png', new Blob([image()], { type: 'image/png' }), 'postcard.png');
+  form.set('photo', new Blob(['video'], { type: 'video/unsupported' }), 'video');
+  assert.equal((await call('/api/editable-postcards?stop=0', { method: 'POST', headers, body: form })).status, 400);
+  form.set('photo', new Blob([new Uint8Array(10 * 1024 * 1024 + 1)], { type: 'video/mp4' }), 'video.mp4');
+  assert.equal((await call('/api/editable-postcards?stop=0', { method: 'POST', headers, body: form })).status, 413);
+  assert.deepEqual(await (await call('/api/postcards?stop=0', { headers })).json(), []);
+});
+
 test('rejects invalid editable data without creating a postcard', async () => {
   const { call } = setup();
   const cookie = (await login(call)).headers.get('set-cookie').split(';')[0];
