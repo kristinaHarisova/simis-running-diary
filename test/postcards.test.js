@@ -68,7 +68,7 @@ function postcardEditor(options = {}) {
     }
   }
   runInNewContext(readFileSync(new URL('../public/postcards.js', import.meta.url), 'utf8'), {
-    window, document, Image, URL: blobURL,
+    window, document, Image, URL: blobURL, navigator: options.navigator || {}, File: options.File,
     FormData: class {
       constructor() { this.values = {}; }
       append(key, value) { this.values[key] = value; }
@@ -87,7 +87,7 @@ function postcardEditor(options = {}) {
     editStop: options.editStop,
     deleteStop: options.deleteStop
   });
-  element('gStops').handlers.click({ target: { closest: () => ({ dataset: { i: '0' } }) } });
+  element('gStops').handlers.click({ target: { closest: () => ({ dataset: { i: '0' }, focus() {} }) } });
   return { element, calls };
 }
 
@@ -159,6 +159,64 @@ test('saves editable details and photo and downloads the finished PNG', async ()
   assert.equal(upload.options.body.values.photo.width, 1200);
   assert.equal(JSON.parse(upload.options.body.values.details).city, 'Luxor');
   assert.ok(calls.some(call => call.type === 'click' && call.id === 'downloadCard' && call.href === 'blob:card' && call.download === 'pohladnica.png'));
+  assert.equal(element('downloadCard').hidden, false);
+  assert.equal(element('shareCard').hidden, true);
+});
+
+test('shares the saved PNG through the device share sheet', async () => {
+  const shared = [];
+  class File {
+    constructor(parts, name, options) { this.parts = parts; this.name = name; this.type = options.type; }
+  }
+  const { element } = postcardEditor({
+    fontsReady: Promise.resolve(), File,
+    navigator: {
+      canShare: ({ files }) => files.length === 1 && files[0].type === 'image/png',
+      share: data => { shared.push(data); return Promise.resolve(); }
+    }
+  });
+  element('cardPhoto').files = [{ width: 1200, height: 800 }];
+  element('cardPhoto').handlers.change();
+  await element('postcardForm').handlers.submit({ preventDefault() {} });
+  assert.equal(element('shareCard').hidden, false);
+  const pending = element('shareCard').handlers.click();
+  assert.equal(shared.length, 1);
+  assert.equal(shared[0].files[0].name, 'pohladnica.png');
+  assert.equal(shared[0].files[0].parts[0].type, 'image/png');
+  await pending;
+  element('modal').handlers.click({ target: { closest: () => true } });
+  assert.equal(element('shareCard').hidden, true);
+});
+
+test('keeps the download fallback when file sharing is unsupported', async () => {
+  class File { constructor(parts, name, options) { this.type = options.type; } }
+  const { element } = postcardEditor({
+    fontsReady: Promise.resolve(), File,
+    navigator: { canShare: () => false, share() {} }
+  });
+  element('cardPhoto').files = [{ width: 1200, height: 800 }];
+  element('cardPhoto').handlers.change();
+  await element('postcardForm').handlers.submit({ preventDefault() {} });
+  assert.equal(element('shareCard').hidden, true);
+  assert.equal(element('downloadCard').hidden, false);
+  assert.match(element('cardStatus').textContent, /zo súborov do Fotiek/);
+});
+
+test('reports share failures but not cancellation', async () => {
+  let failure = Object.assign(new Error('Cancelled'), { name: 'AbortError' });
+  const { element } = postcardEditor({
+    fontsReady: Promise.resolve(), File: class {},
+    navigator: { canShare: () => true, share: async () => { throw failure; } }
+  });
+  element('cardPhoto').files = [{ width: 1200, height: 800 }];
+  element('cardPhoto').handlers.change();
+  await element('postcardForm').handlers.submit({ preventDefault() {} });
+  const previousStatus = element('cardStatus').textContent;
+  await element('shareCard').handlers.click();
+  assert.equal(element('cardStatus').textContent, previousStatus);
+  failure = new Error('Share failed');
+  await element('shareCard').handlers.click();
+  assert.match(element('cardStatus').textContent, /Zdieľanie sa nepodarilo/);
   assert.equal(element('downloadCard').hidden, false);
 });
 

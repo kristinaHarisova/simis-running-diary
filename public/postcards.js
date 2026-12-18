@@ -10,7 +10,7 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
   const status = $('#cardStatus');
   const savedCardsStatus = $('#savedCardsStatus'), editor = $('#postcardEditor');
   const legacy = $('#legacyPostcard'), legacyImage = $('#legacyImage');
-  const downloadCard = $('#downloadCard');
+  const downloadCard = $('#downloadCard'), shareCard = $('#shareCard');
   // Postal codes identify the city centre, rather than a specific race address.
   const places = [
     { zip: '85951', accent: '#a34c32', light: '#f5bd80', landmark: 'CHRÁM V LUXORE', art: 'M15 110 L15 35 L35 35 L35 110 M22 35 L25 10 L28 35 M55 110 L55 45 L145 45 L145 110 M65 45 L65 20 L85 20 L85 45 M115 45 L115 20 L135 20 L135 45 M75 110 L75 62 L90 62 L90 110 M110 110 L110 62 L125 62 L125 110 M165 110 L165 35 L185 35 L185 110 M172 35 L175 10 L178 35' },
@@ -31,7 +31,7 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
   const finish = { zip: '', accent: '#405c89', light: '#c9d8e9', landmark: 'CIEĽOVÁ ROVINKA', art: 'M25 110 L25 20 L175 20 L175 110 M25 20 L175 20 M25 45 L175 45 M50 20 L50 45 M75 20 L75 45 M100 20 L100 45 M125 20 L125 45 M150 20 L150 45' };
   const addedPlace = { ...finish, landmark: 'BEŽECKÁ ZASTÁVKA' };
   let openId = null, opener = null, photo = null, photoSource = null, place = finish, photoVersion = 0, isAddedStop = false;
-  let galleryVersion = 0, modalVersion = 0, downloadURL = null;
+  let galleryVersion = 0, modalVersion = 0, downloadURL = null, shareFile = null;
 
   function landmark(x, y, width, color) {
     ctx.save();
@@ -251,10 +251,26 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
 
   function clearDownload() {
     if (downloadURL) URL.revokeObjectURL(downloadURL);
-    downloadURL = null;
+    downloadURL = null; shareFile = null;
+    shareCard.hidden = true;
     downloadCard.hidden = true;
     downloadCard.removeAttribute('href');
   }
+
+  shareCard.addEventListener('click', async () => {
+    const file = shareFile, opened = modalVersion;
+    if (!file) return;
+    shareCard.disabled = true;
+    try {
+      await navigator.share({ files: [file] });
+    } catch (error) {
+      if (error.name !== 'AbortError' && modalVersion === opened) {
+        status.textContent = 'Zdieľanie sa nepodarilo. Skús to znova alebo stiahni pohľadnicu cez odkaz nižšie.';
+      }
+    } finally {
+      shareCard.disabled = false;
+    }
+  });
 
   function openStop(id, element) {
     if (id === N) { openFinish(element); return; }
@@ -382,8 +398,17 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
         downloadCard.href = downloadURL;
         downloadCard.download = 'pohladnica.png';
         downloadCard.hidden = false;
+        if (typeof File !== 'undefined' && navigator.share && navigator.canShare) {
+          const file = new File([blob], 'pohladnica.png', { type: 'image/png' });
+          if (navigator.canShare({ files: [file] })) {
+            shareFile = file;
+            shareCard.hidden = false;
+          }
+        }
         downloadCard.click();
-        status.textContent = 'Pohľadnica je uložená ♡ Ak sa nestiahla, použi odkaz nižšie.';
+        status.textContent = shareFile
+          ? 'Pohľadnica je uložená ♡ Pre uloženie do Fotiek alebo zdieľanie použi tlačidlo vyššie.'
+          : 'Pohľadnica je uložená ♡ Ak sa nestiahla, použi odkaz nižšie a ulož ju zo súborov do Fotiek.';
       } else {
         const url = URL.createObjectURL(blob), link = document.createElement('a');
         link.href = url; link.download = 'pohladnica.png'; link.click();
