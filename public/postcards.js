@@ -11,6 +11,7 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
   const downloadCard = $('#downloadCard'), shareCard = $('#shareCard');
   const videoToggle = $('#videoToggle');
   const videoToggleIcon = $('#videoToggleIcon');
+  const maxMediaBytes = 10 * 1024 * 1024;
   // Postal codes identify the city centre, rather than a specific race address.
   const places = [
     { zip: '85951', accent: '#d9b21a', light: '#ebddc2', landmark: 'LUXOR · EGYPT', art: 'M5 110 L46 43 L87 110 Z M36 110 L78 32 L120 110 Z M46 43 L53 55 M78 32 L85 45 M128 110 L128 48 L185 48 L185 110 M124 48 L189 48 M136 48 L136 27 L151 27 L151 48 M162 48 L162 27 L177 27 L177 48 M137 110 L137 65 L149 65 L149 110 M164 110 L164 65 L176 65 L176 110 M192 110 L192 38 L195 20 L198 38 L198 110 M5 110 L200 110' },
@@ -248,7 +249,7 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
     };
     media.onerror = () => { URL.revokeObjectURL(url); if (current()) onError(); };
     if (isVideo) {
-      media.muted = true; media.loop = true; media.playsInline = true;
+      media.muted = true; media.loop = true; media.playsInline = true; media.preload = 'auto';
       media.onloadeddata = loaded;
     } else media.onload = loaded;
     media.src = url;
@@ -367,6 +368,65 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
     await check(await fetch(`/api/editable-postcards?stop=${encodeURIComponent(RACES[stop].id ?? stop)}`, { method: 'POST', body: data }));
   }
 
+  async function compressVideo(source, audio, mimeType, signal) {
+    const video = document.createElement('video'), target = document.createElement('canvas');
+    const url = URL.createObjectURL(source);
+    let stream, recorder, frame;
+    try {
+      video.playsInline = true; video.preload = 'auto';
+      const loaded = new Promise((resolve, reject) => {
+        video.onloadeddata = resolve;
+        video.onerror = () => reject(new Error('Video sa nepodarilo načítať na kompresiu.'));
+        signal.addEventListener('abort', () => reject(new Error('Príprava videa bola zrušená.')), { once: true });
+      });
+      video.src = url;
+      await loaded;
+      if (signal.aborted) throw new Error('Príprava videa bola zrušená.');
+      if (!Number.isFinite(video.duration) || video.duration <= 0 || !video.videoWidth || !video.videoHeight) {
+        throw new Error('Video sa nepodarilo pripraviť. Skús iný súbor.');
+      }
+      const videoBitsPerSecond = Math.min(2500000, Math.floor(9 * 1024 * 1024 * 8 / video.duration) - 64000);
+      if (videoBitsPerSecond < 100000) throw new Error('Video je príliš dlhé na uloženie. Skús ho skrátiť.');
+      const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
+      target.width = Math.max(2, Math.floor(video.videoWidth * scale / 2) * 2);
+      target.height = Math.max(2, Math.floor(video.videoHeight * scale / 2) * 2);
+      const context = target.getContext('2d');
+      stream = target.captureStream(30);
+      const audioSource = audio.createMediaElementSource(video);
+      const destination = audio.createMediaStreamDestination();
+      audioSource.connect(destination);
+      destination.stream.getAudioTracks().forEach(track => stream.addTrack(track));
+      recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond, audioBitsPerSecond: 64000 });
+      const chunks = [];
+      const recorded = new Promise((resolve, reject) => {
+        recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+        recorder.onerror = () => reject(new Error('Video sa nepodarilo skomprimovať.'));
+        recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType.split(';')[0] }));
+        video.onended = () => recorder.stop();
+        video.onerror = () => reject(new Error('Video sa nepodarilo prehrať pri kompresii.'));
+        signal.addEventListener('abort', () => reject(new Error('Príprava videa bola zrušená.')), { once: true });
+      });
+      recorder.start();
+      const animate = () => {
+        context.drawImage(video, 0, 0, target.width, target.height);
+        frame = requestAnimationFrame(animate);
+      };
+      animate();
+      const playing = video.play().catch(() => { throw new Error('Video sa nepodarilo prehrať pri kompresii.'); });
+      const [, blob] = await Promise.all([playing, recorded]);
+      if (!blob.size || blob.size > maxMediaBytes) {
+        throw new Error('Video sa nepodarilo zmenšiť pod 10 MB. Skús ho skrátiť.');
+      }
+      return blob;
+    } finally {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      if (recorder && recorder.state !== 'inactive') recorder.stop();
+      stream?.getTracks().forEach(track => track.stop());
+      video.pause(); video.removeAttribute('src'); video.load();
+      URL.revokeObjectURL(url);
+    }
+  }
+
   async function renderVideo(source) {
     const AudioContext = window.AudioContext || window.webkitAudioContext;
     const target = document.createElement('canvas');
@@ -380,11 +440,18 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
     exporting = controller;
     photo.pause();
     setVideoTogglePlaying(false);
-    const video = document.createElement('video'), url = URL.createObjectURL(source);
-    let audio, stream, recorder, frame;
+    const video = document.createElement('video');
+    let audio, stream, recorder, frame, url;
     try {
       audio = new AudioContext();
       const resumed = audio.resume();
+      if (source.size > maxMediaBytes) {
+        status.textContent = 'Zmenšujem video, počkaj do konca videa…';
+        await resumed;
+        source = await compressVideo(source, audio, mimeType, controller.signal);
+        if (controller.signal.aborted) throw new Error('Príprava videa bola zrušená.');
+        status.textContent = 'Pripravujem pohľadnicu, počkaj do konca videa…';
+      }
       const audioSource = audio.createMediaElementSource(video);
       const destination = audio.createMediaStreamDestination();
       audioSource.connect(destination);
@@ -395,7 +462,7 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
         video.onerror = () => reject(new Error('Video sa nepodarilo načítať.'));
         controller.signal.addEventListener('abort', () => reject(new Error('Príprava videa bola zrušená.')), { once: true });
       });
-      video.src = url;
+      video.src = url = URL.createObjectURL(source);
       await Promise.all([loaded, resumed, document.fonts.ready]);
       if (controller.signal.aborted) throw new Error('Príprava videa bola zrušená.');
       draw(true, target.getContext('2d'), video);
@@ -424,13 +491,13 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
       });
       const [, blob] = await Promise.all([playing, recorded]);
       if (!blob.size) throw new Error('Video pohľadnicu sa nepodarilo vytvoriť.');
-      return { blob, png, name: mimeType.startsWith('video/mp4') ? 'pohladnica.mp4' : 'pohladnica.webm' };
+      return { blob, png, source, name: mimeType.startsWith('video/mp4') ? 'pohladnica.mp4' : 'pohladnica.webm' };
     } finally {
       if (frame !== undefined) cancelAnimationFrame(frame);
       if (recorder && recorder.state !== 'inactive') recorder.stop();
       stream?.getTracks().forEach(track => track.stop());
       video.pause(); video.removeAttribute('src'); video.load();
-      URL.revokeObjectURL(url);
+      if (url) URL.revokeObjectURL(url);
       if (audio) await audio.close();
       if (exporting === controller) exporting = null;
     }
@@ -446,6 +513,7 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
         if (opened !== modalVersion) return;
         const file = new File([result.blob], result.name, { type: result.blob.type });
         if (!navigator.canShare({ files: [file] })) throw new Error('Zdieľanie videa tu nie je dostupné. Použi ikonu stiahnutia.');
+        photoSource = result.source;
         shareFile = file; sharePng = result.png;
         status.textContent = 'Video je pripravené. Opätovným stlačením tlačidla ho môžeš zdieľať.';
       } catch (error) {
@@ -650,9 +718,9 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
     const version = ++photoVersion, file = photoInput.files[0];
     clearMedia(); resetCrop(); photoTargetLabel.textContent = 'Pridať fotku alebo video'; draw(); prepareShare();
     if (!file) return;
-    if (file.size > 10 * 1024 * 1024) {
+    if (file.size > maxMediaBytes && !file.type.startsWith('video/')) {
       photoInput.value = '';
-      status.textContent = 'Súbor je príliš veľký. Vyber fotku alebo video do 10 MB.';
+      status.textContent = 'Fotka je príliš veľká. Vyber fotku do 10 MB.';
       return;
     }
     status.textContent = 'Načítavam fotku alebo video…';
@@ -670,11 +738,12 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
     button.disabled = true; form.inert = true; status.textContent = 'Ukladám pohľadnicu…';
     try {
       const details = postcardDetails();
-      const source = photoSource;
+      let source = photoSource;
       let blob, png, name;
       if (videoURL) {
         status.textContent = 'Pripravujem video, počkaj do konca videa…';
         const result = await renderVideo(source);
+        source = result.source;
         ({ blob, png, name } = result);
       } else {
         await document.fonts.ready;
@@ -684,6 +753,7 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
         name = 'pohladnica.png';
       }
       if (openId !== stop || photoVersion !== version) return;
+      photoSource = source;
       await savePostcard(stop, source, png, details);
       if (modalVersion === opened) {
         clearDownload();

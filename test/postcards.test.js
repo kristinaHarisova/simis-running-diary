@@ -54,12 +54,13 @@ function postcardEditor(options = {}) {
     fonts: { ready: options.fontsReady || new Promise(() => {}) },
     createElement: tag => {
       if (tag === 'video' && options.videoFactory) return options.videoFactory();
+      if (tag === 'canvas' && options.canvasFactory) return options.canvasFactory();
       const item = element(`${tag}-${Object.keys(elements).length}`);
       return item;
     },
     querySelector: selector => element(selector.slice(1))
   };
-  const window = {};
+  const window = options.window || {};
   let selectedFile;
   const blobURL = {
     createObjectURL(file) { selectedFile = file; return file.type === 'image/png' ? 'blob:card' : 'blob:photo'; },
@@ -74,6 +75,7 @@ function postcardEditor(options = {}) {
   }
   runInNewContext(readFileSync(new URL('../public/postcards.js', import.meta.url), 'utf8'), {
     window, document, Image, URL: blobURL, navigator: options.navigator || {}, File: options.File,
+    MediaRecorder: window.MediaRecorder, Blob, AbortController,
     FormData: class {
       constructor() { this.values = {}; }
       append(key, value) { this.values[key] = value; }
@@ -153,11 +155,107 @@ test('restores a saved video and reports when video export is unsupported', asyn
   assert.equal(element('downloadCard').hidden, true);
 });
 
-test('rejects an oversized source before attempting to decode it', () => {
+test('rejects an oversized photo before attempting to decode it', () => {
   const { element } = postcardEditor();
-  element('cardPhoto').files = [{ type: 'video/mp4', size: 10 * 1024 * 1024 + 1 }];
+  element('cardPhoto').files = [{ type: 'image/jpeg', size: 10 * 1024 * 1024 + 1 }];
   element('cardPhoto').handlers.change();
   assert.match(element('cardStatus').textContent, /10 MB/);
+});
+
+function videoRecordingOptions(recordedSize = 100) {
+  const tracks = () => [{ stop() {} }];
+  class MediaRecorder {
+    static isTypeSupported(type) { return type.startsWith('video/mp4'); }
+    constructor(stream, options) { this.mimeType = options.mimeType; this.state = 'inactive'; }
+    start() { this.state = 'recording'; }
+    stop() {
+      this.state = 'inactive';
+      this.ondataavailable?.({ data: new Blob([new Uint8Array(recordedSize)]) });
+      this.onstop?.();
+    }
+  }
+  class AudioContext {
+    resume() { return Promise.resolve(); }
+    close() { return Promise.resolve(); }
+    createMediaElementSource() { return { connect() {} }; }
+    createMediaStreamDestination() { return { stream: { getAudioTracks: tracks } }; }
+  }
+  return {
+    window: { MediaRecorder, AudioContext },
+    fontsReady: Promise.resolve(),
+    videoFactory: () => ({
+      videoWidth: 1200, videoHeight: 800, duration: 5, paused: true,
+      set src(value) { this.onloadeddata?.(); },
+      play() {
+        this.paused = false;
+        if (!this.loop) setImmediate(() => this.onended?.());
+        return Promise.resolve();
+      },
+      pause() { this.paused = true; },
+      removeAttribute() {}, load() {}
+    }),
+    canvasFactory: () => ({
+      getContext: () => ({ drawImage() {}, createLinearGradient: () => ({ addColorStop() {} }),
+        fillRect() {}, save() {}, restore() {}, translate() {}, scale() {}, rotate() {}, stroke() {},
+        strokeRect() {}, setLineDash() {}, beginPath() {}, arc() {}, fillText() {},
+        measureText: text => ({ width: text.length * 10 }) }),
+      captureStream: () => ({ addTrack() {}, getTracks: tracks }),
+      toBlob: callback => callback(new Blob(['png'], { type: 'image/png' }))
+    })
+  };
+}
+
+test('previews a large video and saves a compressed source', async () => {
+  const requests = [];
+  const options = videoRecordingOptions();
+  options.fetch = async (url, request) => {
+    if (request?.method === 'POST') requests.push(request);
+    return { ok: true, json: async () => [] };
+  };
+  const { element } = postcardEditor(options);
+  element('cardPhoto').files = [{ type: 'video/quicktime', size: 11 * 1024 * 1024 }];
+  element('cardPhoto').handlers.change();
+  assert.equal(element('photoTargetLabel').textContent, 'Zmeniť fotku alebo video');
+  await element('postcardForm').handlers.submit({ preventDefault() {} });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].body.values.photo.type, 'video/mp4');
+  assert.equal(requests[0].body.values.photo.size, 100);
+  assert.match(element('cardStatus').textContent, /uložená v denníku/);
+});
+
+test('shares and saves the compressed source after preparing a large video', async () => {
+  const requests = [], shared = [];
+  const options = videoRecordingOptions();
+  options.File = class { constructor(parts, name, options) { this.type = options.type; } };
+  options.navigator = { canShare: () => true, share: async data => { shared.push(data); } };
+  options.fetch = async (url, request) => {
+    if (request?.method === 'POST') requests.push(request);
+    return { ok: true, json: async () => [] };
+  };
+  const { element } = postcardEditor(options);
+  element('cardPhoto').files = [{ type: 'video/mp4', size: 11 * 1024 * 1024 }];
+  element('cardPhoto').handlers.change();
+  await element('shareCard').handlers.click();
+  assert.equal(requests.length, 0);
+  await element('shareCard').handlers.click();
+  assert.equal(shared.length, 1);
+  assert.equal(requests[0].body.values.photo.type, 'video/mp4');
+  assert.equal(requests[0].body.values.photo.size, 100);
+});
+
+test('does not upload when compressed video is still too large', async () => {
+  const requests = [];
+  const options = videoRecordingOptions(10 * 1024 * 1024 + 1);
+  options.fetch = async (url, request) => {
+    if (request?.method === 'POST') requests.push(request);
+    return { ok: true, json: async () => [] };
+  };
+  const { element } = postcardEditor(options);
+  element('cardPhoto').files = [{ type: 'video/mp4', size: 11 * 1024 * 1024 }];
+  element('cardPhoto').handlers.change();
+  await element('postcardForm').handlers.submit({ preventDefault() {} });
+  assert.equal(requests.length, 0);
+  assert.match(element('cardStatus').textContent, /zmenšiť pod 10 MB/);
 });
 
 test('restores the latest editable postcard and ignores stale responses', async () => {
