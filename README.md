@@ -1,12 +1,12 @@
 # Šimi's Running Diary
 
-A private Astro site on Cloudflare Workers. Postcards are rendered on the phone and saved as finished PNGs in a private R2 bucket; the original photo and editable text are not uploaded.
+A private Astro site on Cloudflare Workers. Postcards are rendered on the phone. The finished PNG, original photo and editable text are stored in a private R2 bucket so a postcard can be edited again on another device.
 
 Each original marathon postcard has one photo, handwritten message lines and a city-specific stamp and background. The prefilled postal code identifies the city centre, not the race venue. Added runs and renamed races use a generic design without an assumed distance; changing an original stop's city also replaces its city-specific design.
 
 Use **Edit** beside the lock button to change the introduction directly in place, add a 2027 run, or select a stop on the route to change its name, place or date. The introduction can be saved with **Uložiť úvod** or by clicking **Edit** again to leave edit mode. Edit mode remains active across reloads until switched off; an unsaved introduction draft is retained in the current browser tab. The cross removes a stop after confirmation; its postcards remain archived in R2 but are no longer shown. Stops and the introduction are shared between devices. Stops appear in date order; editing them does not move or alter their saved postcards. A saved postcard counts as completing a stop. The finish opens only after every current stop has a saved postcard, including newly added stops. Its annual recap is not yet designed.
 
-The photo appears in a landscape Polaroid-style frame; its crop can be repositioned and zoomed before saving. Previously saved postcards remain unchanged.
+The photo appears in a landscape Polaroid-style frame; its crop can be repositioned and zoomed before saving. Saving starts a PNG download; a download link remains available if the browser blocks it. Opening a stop restores its latest postcard for editing, including the photo, text and crop. Older postcards saved before editable data was introduced can only be viewed as images; a new editable postcard can be created without deleting them.
 
 ## Cloudflare setup
 

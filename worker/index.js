@@ -100,6 +100,26 @@ function stopDetails(data, allowMissingDate) {
   return { city, race, iso };
 }
 
+function validPng(bytes) {
+  const signature = [137, 80, 78, 71, 13, 10, 26, 10];
+  return bytes.length >= 24 && signature.every((byte, i) => byte === bytes[i]) &&
+    new TextDecoder().decode(bytes.slice(12, 16)) === 'IHDR' &&
+    new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(16) === 1080 &&
+    new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(20) === 1920;
+}
+
+function postcardDetails(data) {
+  if (!data || typeof data !== 'object') return null;
+  for (const [key, limit] of [['city', 40], ['date', 32], ['pace', 12], ['message', 180]]) {
+    if (typeof data[key] !== 'string' || data[key].length > limit) return null;
+  }
+  for (const [key, min, max] of [['cropX', 0, 100], ['cropY', 0, 100], ['cropZoom', 1, 3]]) {
+    if (typeof data[key] !== 'number' || !Number.isFinite(data[key]) || data[key] < min || data[key] > max) return null;
+  }
+  return { city: data.city, date: data.date, pace: data.pace, message: data.message,
+    cropX: data.cropX, cropY: data.cropY, cropZoom: data.cropZoom };
+}
+
 export default {
   async fetch(request, env) {
     try {
@@ -221,15 +241,44 @@ async function handle(request, env) {
     if (!await validStop(stop, env.POSTCARDS) || request.headers.get('Content-Type') !== 'image/png') return json({ error: 'Invalid postcard' }, 400);
     const bytes = await readLimited(request, MAX_IMAGE_BYTES);
     if (!bytes) return json({ error: 'Postcard too large' }, 413);
-    const signature = [137, 80, 78, 71, 13, 10, 26, 10];
-    if (bytes.length < 24 || !signature.every((byte, i) => byte === bytes[i]) ||
-        new TextDecoder().decode(bytes.slice(12, 16)) !== 'IHDR' ||
-        new DataView(bytes.buffer).getUint32(16) !== 1080 || new DataView(bytes.buffer).getUint32(20) !== 1920) {
-      return json({ error: 'Invalid postcard image' }, 400);
-    }
+    if (!validPng(bytes)) return json({ error: 'Invalid postcard image' }, 400);
     const id = crypto.randomUUID();
     await env.POSTCARDS.put(`postcards/${stop}/${id}.png`, bytes, { httpMetadata: { contentType: 'image/png' } });
     return json({ id }, 201);
+  }
+  if (url.pathname === '/api/editable-postcards' && request.method === 'POST') {
+    const stop = url.searchParams.get('stop');
+    const contentType = request.headers.get('Content-Type') || '';
+    if (!await validStop(stop, env.POSTCARDS) || !contentType.startsWith('multipart/form-data;')) return json({ error: 'Invalid postcard' }, 400);
+    const bytes = await readLimited(request, 2 * MAX_IMAGE_BYTES + 32768);
+    if (!bytes) return json({ error: 'Postcard too large' }, 413);
+    let form, data;
+    try {
+      form = await new Response(bytes, { headers: { 'Content-Type': contentType } }).formData();
+      data = postcardDetails(JSON.parse(form.get('details')));
+    } catch { return json({ error: 'Invalid postcard' }, 400); }
+    const photo = form.get('photo'), png = form.get('png');
+    if (!data || !(photo instanceof Blob) || !(png instanceof Blob) ||
+        !/^image\/(?:jpeg|png|webp|gif|avif|heic|heif)$/i.test(photo.type) || photo.size === 0) {
+      return json({ error: 'Invalid postcard' }, 400);
+    }
+    if (photo.size > MAX_IMAGE_BYTES || png.size > MAX_IMAGE_BYTES) return json({ error: 'Postcard too large' }, 413);
+    const pngBytes = new Uint8Array(await png.arrayBuffer());
+    if (!validPng(pngBytes)) return json({ error: 'Invalid postcard image' }, 400);
+    const id = crypto.randomUUID();
+    await env.POSTCARDS.put(`editable/${stop}/${id}.json`, JSON.stringify(data), { httpMetadata: { contentType: 'application/json' } });
+    await env.POSTCARDS.put(`photos/${stop}/${id}`, await photo.arrayBuffer(), { httpMetadata: { contentType: photo.type } });
+    await env.POSTCARDS.put(`postcards/${stop}/${id}.png`, pngBytes, { httpMetadata: { contentType: 'image/png' } });
+    return json({ id }, 201);
+  }
+  const editable = new RegExp(`^/api/editable-postcards/([0-9]|1[0-4]|${UUID})/(${UUID})(/photo)?$`).exec(url.pathname);
+  if (editable && request.method === 'GET') {
+    if (!await env.POSTCARDS.get(`postcards/${editable[1]}/${editable[2]}.png`)) return json({ error: 'Postcard not found' }, 404);
+    const key = editable[3] ? `photos/${editable[1]}/${editable[2]}` : `editable/${editable[1]}/${editable[2]}.json`;
+    const object = await env.POSTCARDS.get(key);
+    if (!object) return json({ error: 'Editable postcard not found' }, 404);
+    if (!editable[3]) return json(JSON.parse(await object.text()));
+    return response(object.body, 200, { 'Content-Type': object.httpMetadata.contentType });
   }
   const image = new RegExp(`^/api/postcards/([0-9]|1[0-4]|${UUID})/(${UUID})$`).exec(url.pathname);
   if (image && request.method === 'GET') {

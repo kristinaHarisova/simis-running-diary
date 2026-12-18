@@ -27,6 +27,7 @@ h1{margin:0;font-family:var(--hand);font-weight:700;font-size:clamp(54px,14vw,10
 .lede{margin:16px 0 0;max-width:52ch;font-size:17px;color:var(--ink-soft);white-space:pre-line}
 .drift{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}
 .drift span{position:absolute;top:-8vh;left:var(--x);color:var(--ink-soft);font-family:var(--hand);font-size:var(--size);line-height:1;opacity:.28;animation:drift-down var(--duration) linear var(--delay) infinite}
+.drift svg{display:block;width:1em;height:1em}
 .drift span:nth-child(1){--x:5%;--size:20px;--duration:34s;--delay:-8s}
 .drift span:nth-child(2){--x:16%;--size:16px;--duration:39s;--delay:-24s}
 .drift span:nth-child(3){--x:27%;--size:22px;--duration:31s;--delay:-16s}
@@ -132,6 +133,10 @@ h1{margin:0;font-family:var(--hand);font-weight:700;font-size:clamp(54px,14vw,10
 .crop-panel input[type=range]{padding:0;border:0;min-width:0;accent-color:#fff}
 .crop-panel .btn{display:block;margin:8px auto 0;padding:4px 16px;font-size:13px}
 .postcard-toolbar{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px}
+#modal .sheet{overflow-y:auto;padding:8px 4px}
+#modal .x{top:0;right:0}
+.legacy-postcard img{display:block;width:100%;height:auto;border-radius:12px}
+.legacy-postcard .btn{margin-top:12px}
 .top-actions{display:flex;flex-shrink:0;gap:8px}
 .top-actions .btn{padding:9px 12px}
 form{display:flex;flex-direction:column;gap:14px;margin-top:4px}
@@ -153,7 +158,7 @@ input[type=file]{border-style:dashed;padding:12px}
 @media(prefers-reduced-motion:reduce){.drift{display:none}.moving,.stop:hover .wig,.stop.here .wig{animation:none}.pill .bar i{transition:none}}
 </style>
 
-<div class="drift" aria-hidden="true"><span>♡</span><span>·</span><span>✳</span><span>~</span><span>·</span><span>♡</span><span>✳</span><span>·</span><span>~</span><span>♡</span><span>·</span><span>✳</span></div>
+<div class="drift" aria-hidden="true"><span>♡</span><span>·</span><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l3.09 6.26 6.91 1-5 4.87 1.18 6.87L12 17.77 5.82 21 7 14.13 2 9.26l6.91-1L12 2z"/></svg></span><span>~</span><span>·</span><span>♡</span><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l3.09 6.26 6.91 1-5 4.87 1.18 6.87L12 17.77 5.82 21 7 14.13 2 9.26l6.91-1L12 2z"/></svg></span><span>·</span><span>~</span><span>♡</span><span>·</span><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l3.09 6.26 6.91 1-5 4.87 1.18 6.87L12 17.77 5.82 21 7 14.13 2 9.26l6.91-1L12 2z"/></svg></span></div>
 <header class="hero col">
   <div class="topbar">
     <p class="eyebrow">Rok 2027 · bežecký denník</p>
@@ -219,7 +224,13 @@ input[type=file]{border-style:dashed;padding:12px}
     <button class="x" type="button" data-close aria-label="Zavrieť pohľadnicu">
       <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M3 3 L15 15 M15 3 L3 15"/></svg>
     </button>
-    <section class="postcard" aria-label="Vytvoriť pohľadnicu">
+    <p class="status" id="savedCardsStatus" aria-live="polite"></p>
+    <section class="legacy-postcard" id="legacyPostcard" hidden>
+      <img id="legacyImage" alt="Uložená pohľadnica">
+      <p class="status">Táto staršia pohľadnica je uložená ako obrázok a nedá sa upraviť.</p>
+      <button class="btn" id="replaceLegacy" type="button">Vytvoriť upraviteľnú pohľadnicu</button>
+    </section>
+    <section class="postcard" id="postcardEditor" aria-label="Upraviť pohľadnicu" hidden>
       <form id="postcardForm" class="editor">
         <div class="postcard-preview" id="postcardPreview">
           <canvas id="storyCanvas" width="1080" height="1920" role="img" aria-label="Náhľad pohľadnice na Instagram príbeh"></canvas>
@@ -241,6 +252,7 @@ input[type=file]{border-style:dashed;padding:12px}
           <button class="btn fill" type="submit" id="saveCardBtn">Uložiť pohľadnicu</button>
         </div>
         <p class="status" id="cardStatus" aria-live="polite"></p>
+        <a id="downloadCard" hidden>Stiahnuť pohľadnicu znova</a>
       </form>
     </section>
   </section>

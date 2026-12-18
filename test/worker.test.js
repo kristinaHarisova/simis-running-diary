@@ -10,10 +10,10 @@ function setup() {
     LOGIN_LIMIT: { limit: async () => ({ success: true }) },
     ASSETS: { fetch: async request => new Response(new URL(request.url).pathname === '/lock.html' ? 'LOCKED' : 'PRIVATE') },
     POSTCARDS: {
-      async put(key, value) { objects.set(key, { value, uploaded: new Date() }); },
+      async put(key, value, options = {}) { objects.set(key, { value, uploaded: new Date(), httpMetadata: options.httpMetadata }); },
       async get(key) {
         const object = objects.get(key);
-        return object ? { body: object.value, text: async () => String(object.value) } : null;
+        return object ? { body: object.value, httpMetadata: object.httpMetadata, text: async () => String(object.value) } : null;
       },
       async delete(key) { objects.delete(key); },
       async list({ prefix }) {
@@ -80,9 +80,62 @@ test('saves, lists, reads and deletes private postcards per stop', async () => {
   const url = `/api/postcards/3/${id}`;
   assert.equal((await call(url)).status, 401);
   assert.deepEqual(new Uint8Array(await (await call(url, { headers: { Cookie: cookie } })).arrayBuffer()), image());
+  assert.equal((await call(`/api/editable-postcards/3/${id}`, { headers: { Cookie: cookie } })).status, 404);
   assert.equal((await call(url, { method: 'DELETE', headers: { Cookie: cookie } })).status, 403);
   assert.equal((await call(url, { method: 'DELETE', headers })).status, 204);
   assert.equal((await call(url, { headers: { Cookie: cookie } })).status, 404);
+});
+
+test('stores editable postcard data and its source photo alongside the finished PNG', async () => {
+  const { call } = setup();
+  const cookie = (await login(call)).headers.get('set-cookie').split(';')[0];
+  const headers = { Cookie: cookie, Origin: 'https://diary.example' };
+  const details = { city: 'Luxor', date: 'dnes', pace: '5:00', message: 'Ahoj', cropX: 15, cropY: 75, cropZoom: 2 };
+  const form = new FormData();
+  form.append('details', JSON.stringify(details));
+  form.append('photo', new Blob(['original photo'], { type: 'image/jpeg' }), 'photo.jpg');
+  form.append('png', new Blob([image()], { type: 'image/png' }), 'postcard.png');
+  assert.equal((await call('/api/editable-postcards?stop=0', { method: 'POST', body: form })).status, 401);
+  const saved = await call('/api/editable-postcards?stop=0', { method: 'POST', headers, body: form });
+  assert.equal(saved.status, 201);
+  const { id } = await saved.json();
+  const base = `/api/editable-postcards/0/${id}`;
+  assert.deepEqual(await (await call(base, { headers })).json(), details);
+  const photo = await call(`${base}/photo`, { headers });
+  assert.equal(photo.headers.get('content-type'), 'image/jpeg');
+  assert.equal(await photo.text(), 'original photo');
+  assert.deepEqual(new Uint8Array(await (await call(`/api/postcards/0/${id}`, { headers })).arrayBuffer()), image());
+  assert.equal((await call(base)).status, 401);
+  assert.equal((await (await call('/api/postcards?stop=0', { headers })).json())[0].id, id);
+});
+
+test('rejects invalid editable data without creating a postcard', async () => {
+  const { call } = setup();
+  const cookie = (await login(call)).headers.get('set-cookie').split(';')[0];
+  const headers = { Cookie: cookie, Origin: 'https://diary.example' };
+  const form = new FormData();
+  form.append('details', JSON.stringify({ city: 'Luxor', date: '', pace: '', message: '', cropX: 101, cropY: 50, cropZoom: 1 }));
+  form.append('photo', new Blob(['photo'], { type: 'image/jpeg' }), 'photo.jpg');
+  form.append('png', new Blob([image()], { type: 'image/png' }), 'postcard.png');
+  assert.equal((await call('/api/editable-postcards?stop=0', { method: 'POST', headers, body: form })).status, 400);
+  assert.deepEqual(await (await call('/api/postcards?stop=0', { headers })).json(), []);
+});
+
+test('does not publish an editable postcard if its source photo cannot be saved', async () => {
+  const { call, env } = setup();
+  const cookie = (await login(call)).headers.get('set-cookie').split(';')[0];
+  const headers = { Cookie: cookie, Origin: 'https://diary.example' };
+  const form = new FormData();
+  form.append('details', JSON.stringify({ city: 'Luxor', date: '', pace: '', message: '', cropX: 50, cropY: 50, cropZoom: 1 }));
+  form.append('photo', new Blob(['photo'], { type: 'image/jpeg' }), 'photo.jpg');
+  form.append('png', new Blob([image()], { type: 'image/png' }), 'postcard.png');
+  const put = env.POSTCARDS.put;
+  env.POSTCARDS.put = async (key, ...args) => {
+    if (key.startsWith('photos/')) throw new Error('Photo storage failed');
+    return put(key, ...args);
+  };
+  assert.equal((await call('/api/editable-postcards?stop=0', { method: 'POST', headers, body: form })).status, 500);
+  assert.deepEqual(await (await call('/api/postcards?stop=0', { headers })).json(), []);
 });
 
 test('rejects invalid images, invalid stops, oversized uploads, and tampered sessions', async () => {

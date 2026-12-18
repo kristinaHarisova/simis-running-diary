@@ -8,6 +8,9 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
   const cropPanel = $('#cropPanel'), cropButton = $('#cropButton');
   const cropX = $('#cropX'), cropY = $('#cropY'), cropZoom = $('#cropZoom');
   const status = $('#cardStatus');
+  const savedCardsStatus = $('#savedCardsStatus'), editor = $('#postcardEditor');
+  const legacy = $('#legacyPostcard'), legacyImage = $('#legacyImage');
+  const downloadCard = $('#downloadCard');
   // Postal codes identify the city centre, rather than a specific race address.
   const places = [
     { zip: '85951', accent: '#a34c32', light: '#f5bd80', landmark: 'CHRÁM V LUXORE', art: 'M15 110 L15 35 L35 35 L35 110 M22 35 L25 10 L28 35 M55 110 L55 45 L145 45 L145 110 M65 45 L65 20 L85 20 L85 45 M115 45 L115 20 L135 20 L135 45 M75 110 L75 62 L90 62 L90 110 M110 110 L110 62 L125 62 L125 110 M165 110 L165 35 L185 35 L185 110 M172 35 L175 10 L178 35' },
@@ -27,7 +30,8 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
   ];
   const finish = { zip: '', accent: '#405c89', light: '#c9d8e9', landmark: 'CIEĽOVÁ ROVINKA', art: 'M25 110 L25 20 L175 20 L175 110 M25 20 L175 20 M25 45 L175 45 M50 20 L50 45 M75 20 L75 45 M100 20 L100 45 M125 20 L125 45 M150 20 L150 45' };
   const addedPlace = { ...finish, landmark: 'BEŽECKÁ ZASTÁVKA' };
-  let openId = null, opener = null, photo = null, place = finish, photoVersion = 0, isAddedStop = false;
+  let openId = null, opener = null, photo = null, photoSource = null, place = finish, photoVersion = 0, isAddedStop = false;
+  let galleryVersion = 0, modalVersion = 0, downloadURL = null;
 
   function landmark(x, y, width, color) {
     ctx.save();
@@ -198,11 +202,66 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
     return response;
   }
 
+  async function loadSavedCards(id) {
+    const version = ++galleryVersion;
+    const stop = RACES[id].id ?? id;
+    editor.hidden = true; legacy.hidden = true;
+    savedCardsStatus.textContent = 'Načítavam pohľadnicu…';
+    try {
+      const cards = await (await check(await fetch(`/api/postcards?stop=${encodeURIComponent(stop)}`))).json();
+      if (version !== galleryVersion) return;
+      if (!cards.length) { savedCardsStatus.textContent = ''; editor.hidden = false; return; }
+      const card = cards[0], base = `/api/editable-postcards/${encodeURIComponent(stop)}/${encodeURIComponent(card.id)}`;
+      const result = await fetch(base);
+      if (version !== galleryVersion) return;
+      if (result.status === 404) {
+        legacyImage.onerror = () => {
+          if (version === galleryVersion) savedCardsStatus.textContent = 'Uloženú pohľadnicu sa nepodarilo načítať. Skús to znova.';
+        };
+        legacyImage.src = `/api/postcards/${encodeURIComponent(stop)}/${encodeURIComponent(card.id)}`;
+        legacy.hidden = false; savedCardsStatus.textContent = ''; return;
+      }
+      const details = await (await check(result)).json();
+      const source = await (await check(await fetch(`${base}/photo`))).blob();
+      if (version !== galleryVersion) return;
+      const image = new Image(), url = URL.createObjectURL(source);
+      image.onload = () => {
+        URL.revokeObjectURL(url);
+        if (version !== galleryVersion) return;
+        photo = image; photoSource = source;
+        cityInput.value = details.city; dateInput.value = details.date;
+        paceInput.value = details.pace; messageInput.value = details.message;
+        cropX.value = String(details.cropX); cropY.value = String(details.cropY); cropZoom.value = String(details.cropZoom);
+        cropButton.hidden = false; photoTargetLabel.textContent = 'Zmeniť fotku';
+        savedCardsStatus.textContent = ''; editor.hidden = false; draw();
+      };
+      image.onerror = () => {
+        URL.revokeObjectURL(url);
+        if (version === galleryVersion) savedCardsStatus.textContent = 'Uloženú fotku sa nepodarilo načítať. Skús to znova.';
+      };
+      image.src = url;
+    } catch (error) {
+      if (version === galleryVersion) savedCardsStatus.textContent = error.message;
+    }
+  }
+
+  $('#replaceLegacy').addEventListener('click', () => {
+    legacy.hidden = true; editor.hidden = false;
+  });
+
+  function clearDownload() {
+    if (downloadURL) URL.revokeObjectURL(downloadURL);
+    downloadURL = null;
+    downloadCard.hidden = true;
+    downloadCard.removeAttribute('href');
+  }
+
   function openStop(id, element) {
     if (id === N) { openFinish(element); return; }
     if (editStop && editStop(id)) return;
-    openId = id; opener = element; photo = null; photoVersion++;
+    openId = id; opener = element; photo = null; photoSource = null; photoVersion++; modalVersion++;
     form.reset();
+    form.inert = false;
     resetCrop();
     const race = RACES[id];
     cityInput.value = race.city;
@@ -212,7 +271,9 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
     place = isAddedStop || (race.artCity && race.artCity !== race.city) ? addedPlace : places[race.art ?? id] || finish;
     photoTargetLabel.textContent = 'Pridať fotku';
     status.textContent = '';
+    clearDownload();
     draw(); modal.hidden = false; document.body.style.overflow = 'hidden';
+    loadSavedCards(id);
     modal.querySelector('.x').focus();
   }
 
@@ -244,7 +305,8 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
 
   function close() {
     modal.hidden = true; document.body.style.overflow = '';
-    openId = null; photo = null; photoVersion++;
+    openId = null; photo = null; photoSource = null; photoVersion++; galleryVersion++; modalVersion++;
+    clearDownload();
     if (opener) opener.focus();
   }
 
@@ -281,14 +343,14 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
   [cropX, cropY, cropZoom].forEach(input => input.addEventListener('input', () => draw()));
   photoInput.addEventListener('change', () => {
     const version = ++photoVersion, file = photoInput.files[0];
-    photo = null; resetCrop(); photoTargetLabel.textContent = 'Pridať fotku'; draw();
+    photo = null; photoSource = null; resetCrop(); photoTargetLabel.textContent = 'Pridať fotku'; draw();
     if (!file) return;
     const image = new Image(), url = URL.createObjectURL(file);
     status.textContent = 'Načítavam fotku…';
     image.onload = () => {
       URL.revokeObjectURL(url);
       if (version !== photoVersion) return;
-      photo = image; cropButton.hidden = false; photoTargetLabel.textContent = 'Zmeniť fotku'; status.textContent = ''; draw();
+      photo = image; photoSource = file; cropButton.hidden = false; photoTargetLabel.textContent = 'Zmeniť fotku'; status.textContent = ''; draw();
     };
     image.onerror = () => {
       URL.revokeObjectURL(url);
@@ -301,21 +363,37 @@ window.setupPostcards = function ({ RACES, N, editStop, deleteStop }) {
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (!photo) { status.textContent = 'Najprv vyber fotku a počkaj, kým sa načíta.'; return; }
-    const stop = openId, version = photoVersion, button = $('#saveCardBtn');
-    button.disabled = true; status.textContent = 'Ukladám pohľadnicu…';
+    const stop = openId, version = photoVersion, opened = modalVersion, button = $('#saveCardBtn');
+    button.disabled = true; form.inert = true; status.textContent = 'Ukladám pohľadnicu…';
     try {
       await document.fonts.ready;
       if (openId !== stop || photoVersion !== version) return;
       draw(true);
+      const details = { city: cityInput.value, date: dateInput.value, pace: paceInput.value, message: messageInput.value,
+        cropX: Number(cropX.value), cropY: Number(cropY.value), cropZoom: Number(cropZoom.value) };
+      const source = photoSource;
       const blob = await canvasBlob();
-      await check(await fetch(`/api/postcards?stop=${encodeURIComponent(RACES[stop].id ?? stop)}`, {
-        method: 'POST', headers: { 'Content-Type': 'image/png' }, body: blob
-      }));
-      if (openId === stop) {
-        status.textContent = 'Pohľadnica je uložená ♡';
+      const data = new FormData();
+      data.append('details', JSON.stringify(details)); data.append('photo', source); data.append('png', blob);
+      await check(await fetch(`/api/editable-postcards?stop=${encodeURIComponent(RACES[stop].id ?? stop)}`, { method: 'POST', body: data }));
+      if (modalVersion === opened) {
+        clearDownload();
+        downloadURL = URL.createObjectURL(blob);
+        downloadCard.href = downloadURL;
+        downloadCard.download = 'pohladnica.png';
+        downloadCard.hidden = false;
+        downloadCard.click();
+        status.textContent = 'Pohľadnica je uložená ♡ Ak sa nestiahla, použi odkaz nižšie.';
+      } else {
+        const url = URL.createObjectURL(blob), link = document.createElement('a');
+        link.href = url; link.download = 'pohladnica.png'; link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
       }
-    } catch (error) { if (openId === stop) status.textContent = error.message; }
-    finally { button.disabled = false; }
+    } catch (error) {
+      if (modalVersion === opened) status.textContent = error.message;
+      else alert(error.message);
+    }
+    finally { button.disabled = false; if (modalVersion === opened) form.inert = false; }
   });
   $('#logoutBtn').addEventListener('click', async () => {
     try { await check(await fetch('/api/logout', { method: 'POST' })); location.replace('/'); }

@@ -26,26 +26,40 @@ function postcardEditor(options = {}) {
   function element(id) {
     return elements[id] ||= {
       value: '', hidden: false, textContent: '', dataset: {},
+      children: [],
       style: { setProperty() {} },
       handlers: {},
       addEventListener(type, handler) { this.handlers[type] = handler; },
+      setAttribute(name, value) { this[name] = value; },
+      removeAttribute(name) { delete this[name]; },
+      append(child) { this.children.push(child); },
+      replaceChildren() { this.children = []; },
+      click() { calls.push({ type: 'click', id, href: this.href, download: this.download }); },
       focus() {},
       querySelector() { return element('close'); }
     };
   }
   element('storyCanvas').getContext = () => context;
+  element('storyCanvas').toBlob = callback => callback({ type: 'image/png' });
   element('postcardForm').reset = () => {};
   element('modal').hidden = true;
   element('finishModal').hidden = true;
   const document = {
     activeElement: null,
     body: { style: {} },
-    fonts: { ready: new Promise(() => {}) },
+    fonts: { ready: options.fontsReady || new Promise(() => {}) },
+    createElement: tag => {
+      const item = element(`${tag}-${Object.keys(elements).length}`);
+      return item;
+    },
     querySelector: selector => element(selector.slice(1))
   };
   const window = {};
   let selectedFile;
-  const blobURL = { createObjectURL(file) { selectedFile = file; return 'blob:photo'; }, revokeObjectURL() {} };
+  const blobURL = {
+    createObjectURL(file) { selectedFile = file; return file.type === 'image/png' ? 'blob:card' : 'blob:photo'; },
+    revokeObjectURL(url) { calls.push({ type: 'revoke', url }); }
+  };
   class Image {
     set src(value) {
       this.naturalWidth = selectedFile.width;
@@ -55,10 +69,14 @@ function postcardEditor(options = {}) {
   }
   runInNewContext(readFileSync(new URL('../public/postcards.js', import.meta.url), 'utf8'), {
     window, document, Image, URL: blobURL,
+    FormData: class {
+      constructor() { this.values = {}; }
+      append(key, value) { this.values[key] = value; }
+    },
     Path2D: class { constructor(data) { this.data = data; } },
     addEventListener() {},
-    fetch: options.fetch,
-    alert: options.alert
+    fetch: options.fetch || (async () => ({ ok: true, json: async () => [] })),
+    alert: options.alert, setTimeout
   });
   window.setupPostcards({
     RACES: options.races || [
@@ -72,6 +90,89 @@ function postcardEditor(options = {}) {
   element('gStops').handlers.click({ target: { closest: () => ({ dataset: { i: '0' } }) } });
   return { element, calls };
 }
+
+test('restores the latest editable postcard and ignores stale responses', async () => {
+  const pending = [];
+  const { element } = postcardEditor({
+    races: [{ id: '0', city: 'Luxor' }, { id: '1', city: 'Madeira' }],
+    fetch: url => new Promise(resolve => pending.push({ url, resolve }))
+  });
+  element('gStops').handlers.click({ target: { closest: () => ({ dataset: { i: '1' } }) } });
+  assert.deepEqual(pending.map(request => request.url), ['/api/postcards?stop=0', '/api/postcards?stop=1']);
+  pending[1].resolve({ ok: true, json: async () => [{ id: 'card-1' }, { id: 'card-2' }] });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(pending[2].url, '/api/editable-postcards/1/card-1');
+  pending[2].resolve({ ok: true, json: async () => ({ city: 'Funchal', date: 'dnes', pace: '5:00', message: 'Ahoj', cropX: 10, cropY: 90, cropZoom: 2 }) });
+  await new Promise(resolve => setImmediate(resolve));
+  pending[3].resolve({ ok: true, blob: async () => ({ width: 1200, height: 800, type: 'image/jpeg' }) });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(element('cardCity').value, 'Funchal');
+  assert.equal(element('cardDate').value, 'dnes');
+  assert.equal(element('cardPace').value, '5:00');
+  assert.equal(element('cardMessage').value, 'Ahoj');
+  assert.equal(element('cropX').value, '10');
+  assert.equal(element('cropY').value, '90');
+  assert.equal(element('cropZoom').value, '2');
+  assert.equal(element('postcardEditor').hidden, false);
+  pending[0].resolve({ ok: true, json: async () => [{ id: 'old' }] });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(element('cardCity').value, 'Funchal');
+});
+
+test('shows only the latest legacy image and allows creating a replacement', async () => {
+  const { element } = postcardEditor({
+    fetch: async url => url.startsWith('/api/postcards?')
+      ? { ok: true, json: async () => [{ id: 'latest' }, { id: 'older' }] }
+      : { ok: false, status: 404 }
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(element('legacyImage').src, '/api/postcards/0/latest');
+  assert.equal(element('legacyPostcard').hidden, false);
+  assert.equal(element('postcardEditor').hidden, true);
+  element('replaceLegacy').handlers.click();
+  assert.equal(element('legacyPostcard').hidden, true);
+  assert.equal(element('postcardEditor').hidden, false);
+});
+
+test('shows an error when saved postcards cannot be loaded', async () => {
+  const { element } = postcardEditor({ fetch: async () => ({ ok: false, status: 401 }) });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(element('savedCardsStatus').textContent, /zamknutý/);
+});
+
+test('saves editable details and photo and downloads the finished PNG', async () => {
+  const requests = [];
+  const { element, calls } = postcardEditor({
+    fontsReady: Promise.resolve(),
+    fetch: async (url, options) => {
+      requests.push({ url, options });
+      return { ok: true, json: async () => [] };
+    }
+  });
+  element('cardPhoto').files = [{ width: 1200, height: 800 }];
+  element('cardPhoto').handlers.change();
+  await element('postcardForm').handlers.submit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  const upload = requests.find(request => request.options?.method === 'POST');
+  assert.equal(upload.url, '/api/editable-postcards?stop=0');
+  assert.equal(upload.options.body.values.png.type, 'image/png');
+  assert.equal(upload.options.body.values.photo.width, 1200);
+  assert.equal(JSON.parse(upload.options.body.values.details).city, 'Luxor');
+  assert.ok(calls.some(call => call.type === 'click' && call.id === 'downloadCard' && call.href === 'blob:card' && call.download === 'pohladnica.png'));
+  assert.equal(element('downloadCard').hidden, false);
+});
+
+test('does not report success or download if saving fails', async () => {
+  const { element, calls } = postcardEditor({
+    fontsReady: Promise.resolve(),
+    fetch: async (url, options) => options?.method === 'POST' ? { ok: false, status: 413 } : { ok: true, json: async () => [] }
+  });
+  element('cardPhoto').files = [{ width: 1200, height: 800 }];
+  element('cardPhoto').handlers.change();
+  await element('postcardForm').handlers.submit({ preventDefault() {} });
+  assert.match(element('cardStatus').textContent, /príliš veľká/);
+  assert.ok(!calls.some(call => call.type === 'click' && call.id === 'downloadCard'));
+});
 
 test('edit mode selects or removes a stop instead of opening a postcard', () => {
   let editing = false;
